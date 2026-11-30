@@ -2,8 +2,10 @@
 package com.texos.texos_backend.controller;
 
 import com.texos.texos_backend.dto.CustomerAuthResponse;
+import com.texos.texos_backend.dto.CustomerForgotPasswordRequest;
 import com.texos.texos_backend.dto.CustomerLoginRequest;
 import com.texos.texos_backend.dto.CustomerRegisterRequest;
+import com.texos.texos_backend.dto.CustomerResetPasswordRequest;
 import com.texos.texos_backend.entity.Customer;
 import com.texos.texos_backend.entity.RestaurantTable;
 import com.texos.texos_backend.repository.CustomerRepository;
@@ -57,6 +59,21 @@ public class CustomerAuthController {
         );
 
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(
+            @Valid @RequestBody CustomerForgotPasswordRequest request) {
+        customerAuthService.requestPasswordReset(request);
+        return ResponseEntity.ok(Map.of(
+                "message", "Password reset instructions have been sent to your email address."));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(
+            @Valid @RequestBody CustomerResetPasswordRequest request) {
+        customerAuthService.resetPassword(request.getToken(), request.getNewPassword());
+        return ResponseEntity.ok(Map.of("message", "Password reset successfully."));
     }
 
     @GetMapping("/session")

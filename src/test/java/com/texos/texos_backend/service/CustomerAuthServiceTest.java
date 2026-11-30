@@ -3,21 +3,30 @@ package com.texos.texos_backend.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.texos.texos_backend.dto.CustomerForgotPasswordRequest;
 import com.texos.texos_backend.dto.CustomerLoginRequest;
 import com.texos.texos_backend.dto.CustomerRegisterRequest;
+import com.texos.texos_backend.entity.CustomerPasswordResetToken;
 import com.texos.texos_backend.entity.Customer;
 import com.texos.texos_backend.entity.CustomerAccountIdentity;
 import com.texos.texos_backend.entity.LoyaltyAccount;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.RestaurantTable;
 import com.texos.texos_backend.exception.DuplicateResourceException;
+import com.texos.texos_backend.exception.ResourceNotFoundException;
 import com.texos.texos_backend.repository.CustomerAccountIdentityRepository;
+import com.texos.texos_backend.repository.CustomerPasswordResetTokenRepository;
 import com.texos.texos_backend.repository.CustomerPaymentTransactionRepository;
 import com.texos.texos_backend.repository.CustomerRepository;
 import com.texos.texos_backend.repository.LoyaltyAccountRepository;
@@ -27,8 +36,10 @@ import com.texos.texos_backend.repository.RestaurantOrderRepository;
 import com.texos.texos_backend.repository.RestaurantTableRepository;
 import java.util.Optional;
 import java.util.List;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class CustomerAuthServiceTest {
     private static final long RESTAURANT_ID = 7L;
@@ -38,6 +49,8 @@ class CustomerAuthServiceTest {
     private final CustomerRepository customerRepository = mock(CustomerRepository.class);
     private final CustomerAccountIdentityRepository identityRepository =
             mock(CustomerAccountIdentityRepository.class);
+    private final CustomerPasswordResetTokenRepository passwordResetTokenRepository =
+            mock(CustomerPasswordResetTokenRepository.class);
     private final RestaurantTableRepository tableRepository =
             mock(RestaurantTableRepository.class);
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
@@ -51,16 +64,106 @@ class CustomerAuthServiceTest {
             mock(CustomerPaymentTransactionRepository.class);
     private final OfflineAssistanceRequestRepository assistanceRequestRepository =
             mock(OfflineAssistanceRequestRepository.class);
+    private final BrevoEmailService emailService = mock(BrevoEmailService.class);
     private final CustomerAuthService service = new CustomerAuthService(
             customerRepository,
             identityRepository,
+            passwordResetTokenRepository,
             tableRepository,
             passwordEncoder,
             loyaltyAccountRepository,
             loyaltyPointLotRepository,
             orderRepository,
             paymentTransactionRepository,
-            assistanceRequestRepository);
+            assistanceRequestRepository,
+            emailService);
+
+    @Test
+    void customerPasswordResetEmailUsesHashedExpiringTokenAndConfiguredFallbackUrl() {
+        Customer customer = new Customer();
+        customer.setCustomerName("Asha");
+        customer.setEmail("asha@example.test");
+        when(tableRepository.findByQrTokenAndActiveTrue(QR_TOKEN))
+                .thenReturn(Optional.of(activeTable()));
+        when(customerRepository.findRegisteredByRestaurantIdAndEmail(
+                RESTAURANT_ID, "asha@example.test")).thenReturn(List.of(customer));
+        ReflectionTestUtils.setField(service, "customerBaseUrl", "");
+        ReflectionTestUtils.setField(service, "frontendOrigin", "https://frontend.example/");
+
+        CustomerForgotPasswordRequest request = new CustomerForgotPasswordRequest();
+        request.setEmail(" Asha@Example.Test ");
+        request.setQrToken(QR_TOKEN);
+        service.requestPasswordReset(request);
+
+        ArgumentCaptor<CustomerPasswordResetToken> tokenCaptor =
+                ArgumentCaptor.forClass(CustomerPasswordResetToken.class);
+        verify(passwordResetTokenRepository).save(tokenCaptor.capture());
+        assertEquals(64, tokenCaptor.getValue().getTokenHash().length());
+        assertTrue(tokenCaptor.getValue().getExpiresAt()
+                .isAfter(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC)));
+        verify(emailService).send(
+                eq("asha@example.test"),
+                eq("Reset your TexOS customer password"),
+                contains("https://frontend.example/menu/table-token/reset-password?token="));
+    }
+
+    @Test
+    void customerPasswordResetFindsEmailIdentityRegisteredAtAnotherRestaurant() {
+        Customer customer = new Customer();
+        customer.setCustomerName("Asha");
+        customer.setEmail("asha@example.test");
+        when(tableRepository.findByQrTokenAndActiveTrue(QR_TOKEN))
+                .thenReturn(Optional.of(activeTable()));
+        when(customerRepository.findActiveRegisteredByEmailIdentity("asha@example.test"))
+                .thenReturn(Optional.of(customer));
+        ReflectionTestUtils.setField(service, "customerBaseUrl", "https://menu.example");
+
+        CustomerForgotPasswordRequest request = new CustomerForgotPasswordRequest();
+        request.setEmail(" Asha@Example.Test ");
+        request.setQrToken(QR_TOKEN);
+
+        service.requestPasswordReset(request);
+
+        verify(customerRepository).findRegisteredByRestaurantIdAndEmail(
+                RESTAURANT_ID, "asha@example.test");
+        verify(customerRepository).findActiveRegisteredByEmailIdentity("asha@example.test");
+        verify(emailService).send(
+                eq("asha@example.test"),
+                eq("Reset your TexOS customer password"),
+                contains("https://menu.example/menu/table-token/reset-password?token="));
+    }
+
+    @Test
+    void customerPasswordResetRejectsUnregisteredEmail() {
+        when(tableRepository.findByQrTokenAndActiveTrue(QR_TOKEN))
+                .thenReturn(Optional.of(activeTable()));
+        CustomerForgotPasswordRequest request = new CustomerForgotPasswordRequest();
+        request.setEmail("missing@example.test");
+        request.setQrToken(QR_TOKEN);
+
+        ResourceNotFoundException error = assertThrows(
+                ResourceNotFoundException.class,
+                () -> service.requestPasswordReset(request));
+
+        assertEquals("No registered account found with this email address.", error.getMessage());
+    }
+
+    @Test
+    void customerPasswordResetChangesPasswordAndConsumesToken() {
+        Customer customer = new Customer();
+        CustomerPasswordResetToken resetToken = new CustomerPasswordResetToken();
+        resetToken.setCustomer(customer);
+        when(passwordResetTokenRepository.findByTokenHashAndUsedAtIsNullAndExpiresAtAfter(
+                anyString(), any())).thenReturn(Optional.of(resetToken));
+        when(passwordEncoder.encode("new-password")).thenReturn("encoded-password");
+
+        service.resetPassword("valid-token", "new-password");
+
+        assertEquals("encoded-password", customer.getPasswordHash());
+        assertNotNull(resetToken.getUsedAt());
+        verify(customerRepository).save(customer);
+        verify(passwordResetTokenRepository).save(resetToken);
+    }
 
     @Test
     void loginReportsWhenCustomerAccountDoesNotExist() {

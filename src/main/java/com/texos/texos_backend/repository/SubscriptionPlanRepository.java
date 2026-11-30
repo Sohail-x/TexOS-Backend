@@ -10,4 +10,6 @@ public interface SubscriptionPlanRepository extends JpaRepository<SubscriptionPl
     List<SubscriptionPlan> findAllByActiveTrueOrderByPriceAsc();
     Optional<SubscriptionPlan> findByIdAndActiveTrue(Long id);
     Optional<SubscriptionPlan> findFirstByTrialPlanTrueAndActiveTrue();
+    boolean existsByNameIgnoreCase(String name);
+    boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
 }

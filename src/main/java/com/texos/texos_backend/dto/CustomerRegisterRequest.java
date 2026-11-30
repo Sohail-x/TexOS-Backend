@@ -18,6 +18,7 @@ public class CustomerRegisterRequest {
     @Size(max = 16)
     private String mobileNumber;
 
+    @NotBlank(message = "Email address is required")
     @Email(message = "Invalid email address")
     @Size(max = 150)
     private String email;

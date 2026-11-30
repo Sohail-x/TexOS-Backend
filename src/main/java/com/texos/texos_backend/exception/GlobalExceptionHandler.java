@@ -143,6 +143,24 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.CONFLICT, "Request could not be completed", request);
     }
 
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatus(
+            ResponseStatusException ex, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        if (status == null) {
+            log.error("Unsupported response status on {} {}: {}",
+                    request.getMethod(), request.getRequestURI(), ex.getStatusCode().value(), ex);
+            return buildResponse(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "An unexpected error occurred",
+                    request);
+        }
+        String message = ex.getReason() == null
+                ? status.getReasonPhrase()
+                : ex.getReason();
+        return buildResponse(status, message, request);
+    }
+
     @ExceptionHandler(Exception.class)
 public ResponseEntity<Map<String, Object>> handleGeneralException(
         Exception ex,

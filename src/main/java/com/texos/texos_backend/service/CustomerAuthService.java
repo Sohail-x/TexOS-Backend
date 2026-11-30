@@ -2,14 +2,18 @@
 package com.texos.texos_backend.service;
 
 import com.texos.texos_backend.dto.CustomerAuthResponse;
+import com.texos.texos_backend.dto.CustomerForgotPasswordRequest;
 import com.texos.texos_backend.dto.CustomerLoginRequest;
 import com.texos.texos_backend.dto.CustomerRegisterRequest;
+import com.texos.texos_backend.entity.CustomerPasswordResetToken;
 import com.texos.texos_backend.entity.Customer;
 import com.texos.texos_backend.entity.CustomerAccountIdentity;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.RestaurantTable;
 import com.texos.texos_backend.exception.DuplicateResourceException;
+import com.texos.texos_backend.exception.ResourceNotFoundException;
 import com.texos.texos_backend.repository.CustomerAccountIdentityRepository;
+import com.texos.texos_backend.repository.CustomerPasswordResetTokenRepository;
 import com.texos.texos_backend.repository.CustomerRepository;
 import com.texos.texos_backend.repository.CustomerPaymentTransactionRepository;
 import com.texos.texos_backend.repository.LoyaltyAccountRepository;
@@ -20,23 +24,40 @@ import com.texos.texos_backend.repository.RestaurantTableRepository;
 
 import lombok.RequiredArgsConstructor;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
 public class CustomerAuthService {
+    private static final Logger log = LoggerFactory.getLogger(CustomerAuthService.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int PASSWORD_RESET_TOKEN_BYTES = 32;
+    private static final int PASSWORD_RESET_TOKEN_LIFETIME_MINUTES = 30;
 
     private final CustomerRepository customerRepository;
     private final CustomerAccountIdentityRepository identityRepository;
+    private final CustomerPasswordResetTokenRepository passwordResetTokenRepository;
     private final RestaurantTableRepository tableRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoyaltyAccountRepository loyaltyAccountRepository;
@@ -44,6 +65,13 @@ public class CustomerAuthService {
     private final RestaurantOrderRepository orderRepository;
     private final CustomerPaymentTransactionRepository paymentTransactionRepository;
     private final OfflineAssistanceRequestRepository assistanceRequestRepository;
+    private final BrevoEmailService emailService;
+
+    @Value("${app.customer-base-url:}")
+    private String customerBaseUrl;
+
+    @Value("${app.frontend-origin:}")
+    private String frontendOrigin;
 
     @Transactional
     public CustomerAuthResponse register(CustomerRegisterRequest request) {
@@ -136,6 +164,90 @@ public class CustomerAuthService {
                     customer.getId(), now.minusDays(1), now);
         }
         return buildResponse(customer, "Login successful");
+    }
+
+    @Transactional
+    public void requestPasswordReset(CustomerForgotPasswordRequest request) {
+        RestaurantTable table = tableRepository
+                .findByQrTokenAndActiveTrue(request.getQrToken())
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Invalid or inactive QR code"));
+        if (!table.getRestaurant().isActive()) {
+            throw new IllegalArgumentException("Restaurant is inactive");
+        }
+
+        String normalizedEmail = normalizeEmail(request.getEmail());
+        Customer customer = customerRepository
+                .findRegisteredByRestaurantIdAndEmail(
+                        table.getRestaurant().getId(), normalizedEmail)
+                .stream()
+                .findFirst()
+                .or(() -> customerRepository.findActiveRegisteredByEmailIdentity(normalizedEmail))
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "No registered account found with this email address."));
+
+        String baseUrl = customerBaseUrl == null || customerBaseUrl.isBlank()
+                ? frontendOrigin
+                : customerBaseUrl;
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Password reset email is not configured.");
+        }
+
+        byte[] randomToken = new byte[PASSWORD_RESET_TOKEN_BYTES];
+        SECURE_RANDOM.nextBytes(randomToken);
+        String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(randomToken);
+
+        passwordResetTokenRepository.deleteUnusedByCustomerId(customer.getId());
+        CustomerPasswordResetToken resetToken = new CustomerPasswordResetToken();
+        resetToken.setCustomer(customer);
+        resetToken.setTokenHash(hashToken(rawToken));
+        resetToken.setExpiresAt(utcNow().plusMinutes(PASSWORD_RESET_TOKEN_LIFETIME_MINUTES));
+        passwordResetTokenRepository.save(resetToken);
+
+        String resetUrl = baseUrl.replaceAll("/+$", "")
+                + "/menu/"
+                + URLEncoder.encode(request.getQrToken(), StandardCharsets.UTF_8)
+                + "/reset-password?token="
+                + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
+        String emailText = "Hello " + customer.getCustomerName() + ",\n\n"
+                + "Use the following link to reset your TexOS customer password. "
+                + "It expires in 30 minutes and can only be used once:\n\n"
+                + resetUrl + "\n\n"
+                + "If you did not request this, you can ignore this email.";
+        try {
+            emailService.send(
+                    normalizedEmail,
+                    "Reset your TexOS customer password",
+                    emailText);
+        } catch (IllegalStateException ex) {
+            log.error("Customer password reset email delivery failed: {}", ex.getMessage());
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Password reset email could not be sent. Please try again later.",
+                    ex);
+        }
+    }
+
+    @Transactional
+    public void resetPassword(String rawToken, String newPassword) {
+        CustomerPasswordResetToken resetToken = passwordResetTokenRepository
+                .findByTokenHashAndUsedAtIsNullAndExpiresAtAfter(
+                        hashToken(rawToken), utcNow())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "This password reset link is invalid or has expired. Request a new link."));
+        Customer customer = resetToken.getCustomer();
+        if (!customer.isActive() || customer.getDeletedAt() != null
+                || customer.getAnonymizedAt() != null) {
+            throw new IllegalArgumentException(
+                    "This password reset link is invalid or has expired. Request a new link.");
+        }
+
+        customer.setPasswordHash(passwordEncoder.encode(newPassword));
+        customerRepository.save(customer);
+        resetToken.setUsedAt(utcNow());
+        passwordResetTokenRepository.save(resetToken);
     }
 
     private RestaurantProfile provisionRestaurantProfile(
@@ -282,6 +394,20 @@ public class CustomerAuthService {
         return value == null || value.isBlank()
                 ? null
                 : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String hashToken(String rawToken) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256")
+                            .digest(rawToken.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is unavailable", ex);
+        }
+    }
+
+    private LocalDateTime utcNow() {
+        return LocalDateTime.now(ZoneOffset.UTC);
     }
 
     private CustomerAuthResponse buildResponse(

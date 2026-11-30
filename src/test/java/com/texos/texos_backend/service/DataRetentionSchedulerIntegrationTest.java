@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.texos.texos_backend.entity.Bill;
 import com.texos.texos_backend.entity.Customer;
+import com.texos.texos_backend.entity.CustomerPasswordResetToken;
 import com.texos.texos_backend.entity.KitchenAccessGrant;
 import com.texos.texos_backend.entity.KitchenAccessStatus;
 import com.texos.texos_backend.entity.LoyaltyAccount;
@@ -30,7 +31,6 @@ import com.texos.texos_backend.entity.SubscriptionStatus;
 import com.texos.texos_backend.entity.TrialClaim;
 import com.texos.texos_backend.entity.WebhookEvent;
 import com.texos.texos_backend.repository.DataRetentionRepository;
-import com.texos.texos_backend.repository.PasswordResetTokenRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
@@ -52,9 +52,6 @@ class DataRetentionSchedulerIntegrationTest {
 
     @Autowired
     private DataRetentionRepository dataRetentionRepository;
-
-    @Autowired
-    private PasswordResetTokenRepository passwordResetTokenRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -221,6 +218,11 @@ class DataRetentionSchedulerIntegrationTest {
 
         PasswordResetToken expiredToken = createResetToken(owner, now.minusDays(8));
         PasswordResetToken recentToken = createResetToken(owner, now.minusDays(6));
+        Customer customer = createCustomer(restaurant, "cleanup-customer");
+        CustomerPasswordResetToken expiredCustomerToken =
+                createCustomerResetToken(customer, now.minusDays(8));
+        CustomerPasswordResetToken recentCustomerToken =
+                createCustomerResetToken(customer, now.minusDays(6));
         KitchenAccessGrant expiredKitchenGrant = createKitchenGrant(
                 restaurant, KitchenAccessStatus.EXPIRED, now.minusDays(91));
         KitchenAccessGrant recentKitchenGrant = createKitchenGrant(
@@ -241,16 +243,15 @@ class DataRetentionSchedulerIntegrationTest {
                 createNotification(restaurant, now.minusDays(179));
         entityManager.flush();
 
-        passwordResetTokenRepository.deleteLongExpiredTokens(now.minusDays(7));
-        dataRetentionRepository.deleteOldInactiveKitchenGrants(now.minusDays(90));
-        dataRetentionRepository.deleteOldInactiveOrderApprovalCodes(now.minusDays(90));
-        dataRetentionRepository.deleteOldProcessedWebhookEvents(now.minusDays(180));
-        dataRetentionRepository.deleteOldProcessedPhonePeWebhookEvents(now.minusDays(180));
-        dataRetentionRepository.deleteOldClosedPaymentNotifications(now.minusDays(180));
+        scheduler.runDailyRetention();
         entityManager.clear();
 
         assertNull(entityManager.find(PasswordResetToken.class, expiredToken.getId()));
         assertNotNull(entityManager.find(PasswordResetToken.class, recentToken.getId()));
+        assertNull(entityManager.find(
+                CustomerPasswordResetToken.class, expiredCustomerToken.getId()));
+        assertNotNull(entityManager.find(
+                CustomerPasswordResetToken.class, recentCustomerToken.getId()));
         assertNull(entityManager.find(KitchenAccessGrant.class, expiredKitchenGrant.getId()));
         assertNotNull(entityManager.find(KitchenAccessGrant.class, recentKitchenGrant.getId()));
         assertNull(entityManager.find(OrderApprovalAccessCodeGrant.class, expiredAccessCode.getId()));
@@ -350,6 +351,16 @@ class DataRetentionSchedulerIntegrationTest {
         customer.setPasswordHash("test-password-hash");
         entityManager.persist(customer);
         return customer;
+    }
+
+    private CustomerPasswordResetToken createCustomerResetToken(
+            Customer customer, LocalDateTime expiresAt) {
+        CustomerPasswordResetToken token = new CustomerPasswordResetToken();
+        token.setCustomer(customer);
+        token.setTokenHash(UUID.randomUUID().toString().replace("-", ""));
+        token.setExpiresAt(expiresAt);
+        entityManager.persist(token);
+        return token;
     }
 
     private Bill createBill(

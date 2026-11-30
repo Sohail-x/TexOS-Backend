@@ -20,6 +20,7 @@ import com.texos.texos_backend.entity.Owner;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.RestaurantOrder;
 import com.texos.texos_backend.entity.RestaurantTable;
+import com.texos.texos_backend.repository.CustomerRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
@@ -42,8 +43,62 @@ class CustomerAccountDeletionIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private CustomerRepository customerRepository;
+
     @PersistenceContext
     private EntityManager entityManager;
+
+    @Test
+    void passwordResetEmailIdentityCanBeResolvedFromAnotherRestaurant() {
+        Owner owner = createOwner("password-reset-identity-owner");
+        Restaurant accountRestaurant = new Restaurant();
+        accountRestaurant.setRestaurantName("Password reset account restaurant");
+        accountRestaurant.setOwner(owner);
+        entityManager.persist(accountRestaurant);
+
+        Owner otherOwner = createOwner("password-reset-other-owner");
+        Restaurant qrRestaurant = new Restaurant();
+        qrRestaurant.setRestaurantName("Password reset QR restaurant");
+        qrRestaurant.setOwner(otherOwner);
+        entityManager.persist(qrRestaurant);
+
+        Customer customer = new Customer();
+        customer.setCustomerName("Password reset customer");
+        customer.setMobileNumber(String.valueOf(
+                9_000_000_000L
+                        + Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_000L)));
+        customer.setEmail("password-reset-" + UUID.randomUUID() + "@example.test");
+        customer.setPasswordHash("test-password-hash");
+        customer.setRestaurant(accountRestaurant);
+        entityManager.persist(customer);
+
+        CustomerAccountIdentity identity = new CustomerAccountIdentity();
+        identity.setIdentityType("EMAIL");
+        identity.setIdentityValue(customer.getEmail());
+        identity.setCustomer(customer);
+        entityManager.persist(identity);
+        entityManager.flush();
+
+        Long customerId = customer.getId();
+        String email = customer.getEmail();
+        Long qrRestaurantId = qrRestaurant.getId();
+        entityManager.clear();
+
+        assertEquals(customerId, customerRepository
+                .findActiveRegisteredByEmailIdentity(email.toUpperCase())
+                .orElseThrow()
+                .getId());
+        assertTrue(customerRepository
+                .findRegisteredByRestaurantIdAndEmail(qrRestaurantId, email)
+                .isEmpty());
+
+        Customer storedCustomer = entityManager.find(Customer.class, customerId);
+        storedCustomer.setActive(false);
+        entityManager.flush();
+
+        assertTrue(customerRepository.findActiveRegisteredByEmailIdentity(email).isEmpty());
+    }
 
     @Test
     void existingCustomerCanSignInAtAnotherRestaurantWithRestaurantScopedProfile() {

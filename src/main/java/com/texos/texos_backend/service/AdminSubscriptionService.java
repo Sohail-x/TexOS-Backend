@@ -1,5 +1,7 @@
 package com.texos.texos_backend.service;
 
+import com.texos.texos_backend.dto.AdminSubscriptionPlanRequest;
+import com.texos.texos_backend.exception.DuplicateResourceException;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.Subscription;
 import com.texos.texos_backend.entity.SubscriptionPlan;
@@ -8,6 +10,7 @@ import com.texos.texos_backend.exception.InvalidRequestException;
 import com.texos.texos_backend.exception.ResourceNotFoundException;
 import com.texos.texos_backend.repository.RestaurantRepository;
 import com.texos.texos_backend.repository.SubscriptionPlanRepository;
+import com.texos.texos_backend.repository.SubscriptionPaymentRepository;
 import com.texos.texos_backend.repository.SubscriptionRepository;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -26,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminSubscriptionService {
     private final RestaurantRepository restaurantRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final SubscriptionPaymentRepository subscriptionPaymentRepository;
     private final SubscriptionPlanRepository planRepository;
 
     @Transactional(readOnly = true)
@@ -63,6 +67,62 @@ public class AdminSubscriptionService {
             result.add(row);
         }
         return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubscriptionPlan> listPlans() {
+        return planRepository.findAll(
+                Sort.by(Sort.Direction.ASC, "price")
+                        .and(Sort.by(Sort.Direction.ASC, "id")));
+    }
+
+    @Transactional
+    public SubscriptionPlan createPlan(AdminSubscriptionPlanRequest request) {
+        String name = request.getName().trim();
+        if (planRepository.existsByNameIgnoreCase(name)) {
+            throw new DuplicateResourceException("A subscription plan with this name already exists.");
+        }
+        SubscriptionPlan plan = new SubscriptionPlan();
+        updatePlanFields(plan, request, name);
+        return planRepository.save(plan);
+    }
+
+    @Transactional
+    public SubscriptionPlan updatePlan(Long planId, AdminSubscriptionPlanRequest request) {
+        SubscriptionPlan plan = planRepository.findById(planId)
+                .orElseThrow(() -> new ResourceNotFoundException("Subscription plan not found"));
+        String name = request.getName().trim();
+        if (planRepository.existsByNameIgnoreCaseAndIdNot(name, planId)) {
+            throw new DuplicateResourceException("A subscription plan with this name already exists.");
+        }
+        updatePlanFields(plan, request, name);
+        return planRepository.save(plan);
+    }
+
+    @Transactional
+    public Map<String, Object> deletePlan(Long planId) {
+        SubscriptionPlan plan = planRepository.findById(planId)
+                .orElseThrow(() -> new ResourceNotFoundException("Subscription plan not found"));
+        if (subscriptionRepository.existsByPlan_Id(planId)
+                || subscriptionPaymentRepository.existsByPlan_Id(planId)) {
+            plan.setActive(false);
+            planRepository.save(plan);
+            return Map.of("deleted", false, "active", false);
+        }
+        planRepository.delete(plan);
+        return Map.of("deleted", true);
+    }
+
+    private void updatePlanFields(
+            SubscriptionPlan plan, AdminSubscriptionPlanRequest request, String name) {
+        plan.setName(name);
+        plan.setDescription(request.getDescription() == null
+                ? null
+                : request.getDescription().trim());
+        plan.setPrice(request.getPrice());
+        plan.setDurationDays(request.getDurationDays());
+        plan.setTrialPlan(request.getTrialPlan());
+        plan.setActive(request.getActive());
     }
 
     @Transactional

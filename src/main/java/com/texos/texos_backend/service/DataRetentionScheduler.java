@@ -6,6 +6,7 @@ import com.texos.texos_backend.entity.Owner;
 import com.texos.texos_backend.entity.SubscriptionPayment;
 import com.texos.texos_backend.repository.BillRepository;
 import com.texos.texos_backend.repository.CustomerRepository;
+import com.texos.texos_backend.repository.CustomerPasswordResetTokenRepository;
 import com.texos.texos_backend.repository.DataRetentionRepository;
 import com.texos.texos_backend.repository.OwnerRepository;
 import com.texos.texos_backend.repository.PasswordResetTokenRepository;
@@ -37,6 +38,7 @@ public class DataRetentionScheduler {
     private final CustomerRepository customerRepository;
     private final CustomerAuthService customerAuthService;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final CustomerPasswordResetTokenRepository customerPasswordResetTokenRepository;
     private final DataRetentionRepository dataRetentionRepository;
     private final BillRepository billRepository;
     private final SubscriptionPaymentRepository subscriptionPaymentRepository;
@@ -48,6 +50,7 @@ public class DataRetentionScheduler {
             CustomerRepository customerRepository,
             CustomerAuthService customerAuthService,
             PasswordResetTokenRepository passwordResetTokenRepository,
+            CustomerPasswordResetTokenRepository customerPasswordResetTokenRepository,
             DataRetentionRepository dataRetentionRepository,
             BillRepository billRepository,
             SubscriptionPaymentRepository subscriptionPaymentRepository,
@@ -57,6 +60,7 @@ public class DataRetentionScheduler {
         this.customerRepository = customerRepository;
         this.customerAuthService = customerAuthService;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
+        this.customerPasswordResetTokenRepository = customerPasswordResetTokenRepository;
         this.dataRetentionRepository = dataRetentionRepository;
         this.billRepository = billRepository;
         this.subscriptionPaymentRepository = subscriptionPaymentRepository;
@@ -83,6 +87,8 @@ public class DataRetentionScheduler {
 
         int expiredTokens = passwordResetTokenRepository.deleteLongExpiredTokens(
                 utcNow.minusDays(7));
+        int expiredCustomerTokens = customerPasswordResetTokenRepository.deleteLongExpiredTokens(
+                utcNow.minusDays(7));
         int expiredGrants = dataRetentionRepository.deleteOldInactiveKitchenGrants(
                 utcNow.minusDays(90));
         int expiredAccessCodes = dataRetentionRepository.deleteOldInactiveOrderApprovalCodes(
@@ -100,13 +106,15 @@ public class DataRetentionScheduler {
         log.info(
                 "Data retention daily run completed: anonymizedOwners={}, "
                         + "anonymizedDeletedCustomers={}, anonymizedInactiveCustomers={}, "
-                        + "expiredTokens={}, expiredGrants={}, expiredAccessCodes={}, "
+                        + "expiredTokens={}, expiredCustomerTokens={}, expiredGrants={}, "
+                        + "expiredAccessCodes={}, "
                         + "processedWebhooks={}, processedPhonePeWebhooks={}, "
                         + "closedNotifications={}, purgedRegistrationMetadata={}",
                 anonymizedOwners,
                 anonymizedDeletedCustomers,
                 anonymizedInactiveCustomers,
                 expiredTokens,
+                expiredCustomerTokens,
                 expiredGrants,
                 expiredAccessCodes,
                 processedWebhooks,

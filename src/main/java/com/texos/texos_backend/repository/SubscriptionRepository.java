@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface SubscriptionRepository extends JpaRepository<Subscription, Long> {
+    boolean existsByPlan_Id(Long planId);
+
     Optional<Subscription> findFirstByRestaurantIdOrderByCreatedAtDesc(Long restaurantId);
     List<Subscription> findAllByRestaurantIdOrderByCreatedAtDesc(Long restaurantId);
     Optional<Subscription> findFirstByRestaurantIdAndStatusInOrderByEndDateDesc(

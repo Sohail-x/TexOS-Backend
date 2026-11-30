@@ -76,6 +76,41 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     Optional<Customer> findByIdAndRestaurant_Id(Long customerId, Long restaurantId);
 
+    @Query("""
+            select customer
+            from Customer customer
+            where customer.restaurant.id = :restaurantId
+              and customer.active = true
+              and customer.deletedAt is null
+              and customer.anonymizedAt is null
+              and (
+                  lower(customer.email) = :email
+                  or exists (
+                      select accountIdentity.id
+                      from CustomerAccountIdentity accountIdentity
+                      where accountIdentity.customer = customer
+                        and accountIdentity.identityType = 'EMAIL'
+                        and lower(accountIdentity.identityValue) = :email
+                  )
+              )
+            order by customer.id
+            """)
+    List<Customer> findRegisteredByRestaurantIdAndEmail(
+            @Param("restaurantId") Long restaurantId,
+            @Param("email") String email);
+
+    @Query("""
+            select accountIdentity.customer
+            from CustomerAccountIdentity accountIdentity
+            where accountIdentity.identityType = 'EMAIL'
+              and lower(accountIdentity.identityValue) = :email
+              and accountIdentity.customer.active = true
+              and accountIdentity.customer.deletedAt is null
+              and accountIdentity.customer.anonymizedAt is null
+            """)
+    Optional<Customer> findActiveRegisteredByEmailIdentity(
+            @Param("email") String email);
+
     boolean existsByIdAndRestaurant_IdAndActiveTrueAndDeletedAtIsNull(
             Long customerId, Long restaurantId);
 

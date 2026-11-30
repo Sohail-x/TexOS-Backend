@@ -13,6 +13,8 @@ import java.util.Collection;
 import java.time.LocalDateTime;
 
 public interface SubscriptionPaymentRepository extends JpaRepository<SubscriptionPayment, Long> {
+    boolean existsByPlan_Id(Long planId);
+
     Optional<SubscriptionPayment> findByMerchantOrderId(String merchantOrderId);
 
     Optional<SubscriptionPayment> findByProviderPaymentId(String paymentId);
