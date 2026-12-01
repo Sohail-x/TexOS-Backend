@@ -18,9 +18,9 @@ public class EmailTemplateService {
 
     public EmailTemplate customerPasswordReset(String customerName, String resetUrl) {
         return new EmailTemplate(
-                "Reset your TexOS customer password",
+                "Reset your password",
                 "Hello " + customerName + ",\n\n"
-                        + "Use the following link to reset your TexOS customer password. "
+                        + "Use the following link to reset your password. "
                         + "It expires in 30 minutes and can only be used once:\n\n"
                         + resetUrl + "\n\n"
                         + "If you did not request this, you can ignore this email.");
