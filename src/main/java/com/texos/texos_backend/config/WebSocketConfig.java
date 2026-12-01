@@ -8,6 +8,9 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor;
+import java.net.URI;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 
@@ -20,6 +23,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Value("${app.frontend-origin}")
     private String frontendOrigin;
+
+    @Value("${app.customer-base-url:}")
+    private String customerBaseUrl;
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
@@ -37,8 +43,31 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
 
+        Set<String> origins = new LinkedHashSet<>();
+        addOrigins(origins, frontendOrigin);
+        addOrigins(origins, customerBaseUrl);
         registry.addEndpoint("/ws")
-                .addInterceptors(new HttpSessionHandshakeInterceptor())
-                .setAllowedOrigins(frontendOrigin.replaceAll("/+$", ""));
+                .addInterceptors(
+                        new HttpSessionHandshakeInterceptor(),
+                        new OwnerJwtCookieHandshakeInterceptor())
+                .setAllowedOrigins(origins.toArray(String[]::new));
+    }
+
+    private static void addOrigins(Set<String> origins, String configuredOrigins) {
+        if (configuredOrigins == null || configuredOrigins.isBlank()) {
+            return;
+        }
+        for (String value : configuredOrigins.split(",")) {
+            URI uri = URI.create(value.trim());
+            if (("https".equalsIgnoreCase(uri.getScheme())
+                    || "http".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null) {
+                String origin = uri.getScheme().toLowerCase() + "://" + uri.getHost().toLowerCase();
+                if (uri.getPort() >= 0) {
+                    origin += ":" + uri.getPort();
+                }
+                origins.add(origin);
+            }
+        }
     }
 }

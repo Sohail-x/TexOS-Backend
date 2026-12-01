@@ -30,7 +30,8 @@ class OwnerAccountDeletionTest {
         MenuCategoryRepository categories = mock(MenuCategoryRepository.class);
         MenuItemRepository items = mock(MenuItemRepository.class);
         OwnerService service = new OwnerService(
-                owners, passwordEncoder, restaurants, categories, items);
+                owners, passwordEncoder, restaurants, categories, items,
+                mock(OwnerWelcomeEmailService.class));
 
         Owner owner = new Owner();
         owner.setId(17L);

@@ -103,6 +103,27 @@ class WebSocketSubscriptionAuthorizationInterceptorTest {
     }
 
     @Test
+    void ownerConnectCanAuthenticateFromTheHandshakeCookie() {
+        Owner owner = owner(7L, "owner@example.test", 3);
+        when(ownerRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(restaurantRepository.findByIdAndOwnerId(42L, owner.getId()))
+                .thenReturn(Optional.of(new Restaurant()));
+        when(subscriptionService.hasValidSubscription(42L)).thenReturn(true);
+        String token = jwtService.generateToken(owner.getEmail(), owner.getTokenVersion());
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
+        accessor.setSessionAttributes(Map.of(
+                OwnerJwtCookieHandshakeInterceptor.OWNER_TOKEN_ATTRIBUTE, token));
+        Message<byte[]> connect = MessageBuilder.createMessage(
+                new byte[0], accessor.getMessageHeaders());
+        Message<?> authenticated = interceptor.preSend(connect, null);
+        Principal principal = StompHeaderAccessor.wrap(authenticated).getUser();
+        Message<byte[]> dashboard = message(
+                StompCommand.SUBSCRIBE, "/topic/restaurants/42/dashboard-updates", null, principal);
+
+        assertSame(dashboard, interceptor.preSend(dashboard, null));
+    }
+
+    @Test
     void ownerCannotSubscribeToAnotherRestaurantOrWithoutAnAuthenticatedConnect() {
         Owner owner = owner(7L, "owner@example.test", 3);
         when(ownerRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));

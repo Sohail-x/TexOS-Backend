@@ -55,6 +55,21 @@
     "description": "A description for 'app.mail.from'"
   },
   {
+    "name": "app.mail.from-noreply",
+    "type": "java.lang.String",
+    "description": "Sender address used for password reset messages"
+  },
+  {
+    "name": "app.mail.from-texos",
+    "type": "java.lang.String",
+    "description": "Sender address used for welcome and subscription messages"
+  },
+  {
+    "name": "app.mail.from-admin",
+    "type": "java.lang.String",
+    "description": "Sender address used for admin-to-owner messages"
+  },
+  {
     "name": "app.webpush.public-key",
     "type": "java.lang.String",
     "description": "A description for 'app.webpush.public-key'"

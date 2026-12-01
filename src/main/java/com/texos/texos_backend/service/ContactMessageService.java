@@ -10,45 +10,43 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ContactMessageService {
+    private static final String DEFAULT_CONTACT_TO = "support@texos.co.in";
 
     private static final Logger log =
             LoggerFactory.getLogger(ContactMessageService.class);
 
     private final BrevoEmailService emailService;
+    private final EmailTemplateService emailTemplateService;
 
-    @Value("${app.mail.contact-to:}")
+    @Value("${app.mail.contact-to:support@texos.co.in}")
     private String contactTo;
 
-    public ContactMessageService(BrevoEmailService emailService) {
+    @Value("${app.mail.from-texos:${app.mail.from:}}")
+    private String fromTexos;
+
+    public ContactMessageService(
+            BrevoEmailService emailService,
+            EmailTemplateService emailTemplateService) {
         this.emailService = emailService;
+        this.emailTemplateService = emailTemplateService;
     }
 
     public void send(ContactMessageRequest request) {
 
-        if (contactTo == null || contactTo.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Contact email is not configured.");
-        }
-
         String senderEmail = request.getEmail().trim();
-
-        String subject = request.getSubject()
-                .trim()
-                .replaceAll("[\\r\\n]+", " ");
-
-        String text = "A message was submitted through the TexOS contact form.\n\n"
-                + "Name: " + request.getName().trim() + "\n"
-                + "Email: " + senderEmail + "\n"
-                + "Category: " + request.getCategory() + "\n"
-                + "Subject: " + subject + "\n\n"
-                + "Message:\n" + request.getMessage().trim();
+        String recipient = contactTo == null || contactTo.isBlank()
+                ? DEFAULT_CONTACT_TO
+                : contactTo;
+        EmailTemplateService.EmailTemplate template =
+                emailTemplateService.contactMessage(request);
 
         try {
-            emailService.send(
-                    contactTo,
-                    "TexOS contact: " + subject,
-                    text,
+            emailService.sendFrom(
+                    fromTexos,
+                    "TexOS",
+                    recipient,
+                    template.subject(),
+                    template.body(),
                     senderEmail
             );
 

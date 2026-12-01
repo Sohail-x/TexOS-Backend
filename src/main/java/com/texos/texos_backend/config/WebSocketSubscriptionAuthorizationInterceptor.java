@@ -78,16 +78,26 @@ public class WebSocketSubscriptionAuthorizationInterceptor implements ChannelInt
 
     private void authenticateConnect(StompHeaderAccessor accessor) {
         String header = accessor.getFirstNativeHeader(HttpHeaders.AUTHORIZATION);
-        if (header == null) {
-            return;
+        String token = null;
+        if (header != null) {
+            if (!header.startsWith("Bearer ") || header.length() <= "Bearer ".length()) {
+                throw new AccessDeniedException("WebSocket authentication failed.");
+            }
+            token = header.substring("Bearer ".length());
+        } else if (accessor.getSessionAttributes() != null) {
+            Object cookieToken = accessor.getSessionAttributes().get(
+                    OwnerJwtCookieHandshakeInterceptor.OWNER_TOKEN_ATTRIBUTE);
+            if (cookieToken instanceof String value && !value.isBlank()) {
+                token = value;
+            }
         }
-        if (!header.startsWith("Bearer ") || header.length() <= "Bearer ".length()) {
-            throw new AccessDeniedException("WebSocket authentication failed.");
+        if (token == null) {
+            return;
         }
 
         try {
             JwtService.VerifiedTokenClaims claims =
-                    jwtService.parseAuthenticationToken(header.substring("Bearer ".length()));
+                    jwtService.parseAuthenticationToken(token);
             String role = claims.role();
             if ("KITCHEN_STAFF".equals(role)) {
                 authenticateKitchenStaff(claims, accessor);

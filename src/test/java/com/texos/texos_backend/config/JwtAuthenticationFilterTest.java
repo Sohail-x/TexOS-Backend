@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import jakarta.servlet.http.Cookie;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -165,6 +166,45 @@ class JwtAuthenticationFilterTest {
                         .map(authority -> authority.getAuthority()).toList());
         assertNull(request.getAttribute(AuthenticatedOwnerPrincipal.REQUEST_ATTRIBUTE));
         verify(jwtService, times(1)).parseAuthenticationToken(token);
+        verifyNoInteractions(ownerRepository);
+    }
+
+    @Test
+    void ownerAuthenticationReadsTheHttpOnlyCookie() throws Exception {
+        OwnerAuthView owner = owner(11L, "cookie@example.com", null, true, 1);
+        OwnerRepository ownerRepository = mock(OwnerRepository.class);
+        JwtService jwtService = new JwtService(JWT_SECRET);
+        when(ownerRepository.findAuthViewByIdentity(owner.getEmail())).thenReturn(Optional.of(owner));
+        MockHttpServletRequest request = new MockHttpServletRequest(
+                "GET", "/api/restaurants/42/dashboard/summary");
+        request.setCookies(new Cookie(
+                "texos_owner_token",
+                jwtService.generateToken(owner.getEmail(), owner.getTokenVersion())));
+
+        new JwtAuthenticationFilter(jwtService, ownerRepository, mock(AdminCredentials.class))
+                .doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        assertEquals(owner.getEmail(), SecurityContextHolder.getContext()
+                .getAuthentication().getName());
+        verify(ownerRepository).findAuthViewByIdentity(owner.getEmail());
+    }
+
+    @Test
+    void adminAuthenticationReadsTheAdminCookieOnlyOnAdminRoutes() throws Exception {
+        OwnerRepository ownerRepository = mock(OwnerRepository.class);
+        AdminCredentials adminCredentials = mock(AdminCredentials.class);
+        JwtService jwtService = new JwtService(JWT_SECRET);
+        when(adminCredentials.isUsername("texos-admin")).thenReturn(true);
+        MockHttpServletRequest request = new MockHttpServletRequest(
+                "GET", "/api/admin/subscriptions/plans");
+        request.setCookies(new Cookie(
+                "texos_admin_token", jwtService.generateAdminToken("texos-admin")));
+
+        new JwtAuthenticationFilter(jwtService, ownerRepository, adminCredentials)
+                .doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        assertEquals("texos-admin", SecurityContextHolder.getContext()
+                .getAuthentication().getName());
         verifyNoInteractions(ownerRepository);
     }
 

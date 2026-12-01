@@ -76,7 +76,8 @@ class CustomerAuthServiceTest {
             orderRepository,
             paymentTransactionRepository,
             assistanceRequestRepository,
-            emailService);
+            emailService,
+            new EmailTemplateService());
 
     @Test
     void customerPasswordResetEmailUsesHashedExpiringTokenAndConfiguredFallbackUrl() {
@@ -89,6 +90,7 @@ class CustomerAuthServiceTest {
                 RESTAURANT_ID, "asha@example.test")).thenReturn(List.of(customer));
         ReflectionTestUtils.setField(service, "customerBaseUrl", "");
         ReflectionTestUtils.setField(service, "frontendOrigin", "https://frontend.example/");
+        ReflectionTestUtils.setField(service, "fromNoreply", "noreply@texos.co.in");
 
         CustomerForgotPasswordRequest request = new CustomerForgotPasswordRequest();
         request.setEmail(" Asha@Example.Test ");
@@ -101,10 +103,13 @@ class CustomerAuthServiceTest {
         assertEquals(64, tokenCaptor.getValue().getTokenHash().length());
         assertTrue(tokenCaptor.getValue().getExpiresAt()
                 .isAfter(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC)));
-        verify(emailService).send(
+        verify(emailService).sendFrom(
+                eq("noreply@texos.co.in"),
+                eq("TexOS Security"),
                 eq("asha@example.test"),
                 eq("Reset your TexOS customer password"),
-                contains("https://frontend.example/menu/table-token/reset-password?token="));
+                contains("https://frontend.example/menu/table-token/reset-password?token="),
+                eq(null));
     }
 
     @Test
@@ -117,6 +122,7 @@ class CustomerAuthServiceTest {
         when(customerRepository.findActiveRegisteredByEmailIdentity("asha@example.test"))
                 .thenReturn(Optional.of(customer));
         ReflectionTestUtils.setField(service, "customerBaseUrl", "https://menu.example");
+        ReflectionTestUtils.setField(service, "fromNoreply", "noreply@texos.co.in");
 
         CustomerForgotPasswordRequest request = new CustomerForgotPasswordRequest();
         request.setEmail(" Asha@Example.Test ");
@@ -127,10 +133,13 @@ class CustomerAuthServiceTest {
         verify(customerRepository).findRegisteredByRestaurantIdAndEmail(
                 RESTAURANT_ID, "asha@example.test");
         verify(customerRepository).findActiveRegisteredByEmailIdentity("asha@example.test");
-        verify(emailService).send(
+        verify(emailService).sendFrom(
+                eq("noreply@texos.co.in"),
+                eq("TexOS Security"),
                 eq("asha@example.test"),
                 eq("Reset your TexOS customer password"),
-                contains("https://menu.example/menu/table-token/reset-password?token="));
+                contains("https://menu.example/menu/table-token/reset-password?token="),
+                eq(null));
     }
 
     @Test

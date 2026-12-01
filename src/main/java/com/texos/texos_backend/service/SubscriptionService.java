@@ -34,6 +34,7 @@ public class SubscriptionService {
     private final WebhookEventRepository webhookEventRepository;
     private final ObjectMapper objectMapper;
     private final PhonePeGateway phonePeGateway;
+    private final SubscriptionEmailService subscriptionEmailService;
 
     @Value("${app.phonepe.subscriptions.client-id:}")
     private String phonePeClientId;
@@ -104,6 +105,7 @@ public class SubscriptionService {
         claim.setRestaurantId(restaurantId);
         claim.setSubscriptionId(subscription.getId());
         trialClaimRepository.save(claim);
+        subscriptionEmailService.sendConfirmation(restaurant, subscription);
         return subscriptionView(subscription);
     }
 
@@ -323,6 +325,7 @@ public class SubscriptionService {
         payment.setPaymentStatus("CAPTURED");
         paymentRepository.save(payment);
         subscriptionRepository.save(subscription);
+        subscriptionEmailService.sendConfirmation(payment.getRestaurant(), subscription);
     }
 
     private void reconcileSubscriptionPayment(SubscriptionPayment payment) {

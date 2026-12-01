@@ -12,6 +12,7 @@ import com.texos.texos_backend.repository.RestaurantRepository;
 import com.texos.texos_backend.repository.SubscriptionPlanRepository;
 import com.texos.texos_backend.repository.SubscriptionPaymentRepository;
 import com.texos.texos_backend.repository.SubscriptionRepository;
+import com.texos.texos_backend.service.SubscriptionEmailService;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -31,6 +32,7 @@ public class AdminSubscriptionService {
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionPaymentRepository subscriptionPaymentRepository;
     private final SubscriptionPlanRepository planRepository;
+    private final SubscriptionEmailService subscriptionEmailService;
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listRestaurants() {
@@ -52,6 +54,7 @@ public class AdminSubscriptionService {
                     && subscription.getEndDate().isAfter(now);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("restaurantId", restaurant.getId());
+            row.put("ownerId", restaurant.getOwner().getId());
             row.put("restaurantName", restaurant.getRestaurantName());
             row.put("ownerName", restaurant.getOwner().getFullName());
             row.put("ownerEmail", restaurant.getOwner().getEmail());
@@ -148,7 +151,9 @@ public class AdminSubscriptionService {
         granted.setStatus(SubscriptionStatus.ACTIVE);
         granted.setStartDate(now);
         granted.setEndDate((current == null ? now : current.getEndDate()).plusDays(plan.getDurationDays()));
-        return subscriptionView(subscriptionRepository.save(granted), restaurant);
+        Subscription saved = subscriptionRepository.save(granted);
+        subscriptionEmailService.sendConfirmation(restaurant, saved);
+        return subscriptionView(saved, restaurant);
     }
 
     @Transactional

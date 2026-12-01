@@ -8,11 +8,14 @@ import com.texos.texos_backend.exception.InvalidRequestException;
 import com.texos.texos_backend.service.OwnerService;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.service.RestaurantService;
+import com.texos.texos_backend.service.AuthCookieService;
+import com.texos.texos_backend.service.JwtService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +32,8 @@ public class OwnerController {
 
     private final OwnerService ownerService;
     private final RestaurantService restaurantService;
+    private final AuthCookieService authCookieService;
+    private final JwtService jwtService;
 
     @PostMapping("/register")
     @Transactional
@@ -62,7 +67,12 @@ public class OwnerController {
         response.put("restaurantId", savedRestaurant.getId());
         response.put("restaurantName", savedRestaurant.getRestaurantName());
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        String tokenSubject = savedOwner.getEmail() == null || savedOwner.getEmail().isBlank()
+                ? savedOwner.getPhone() : savedOwner.getEmail();
+        String token = jwtService.generateToken(tokenSubject, savedOwner.getTokenVersion());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.SET_COOKIE, authCookieService.ownerToken(token).toString())
+                .body(response);
     }
 
     @DeleteMapping("/me")
@@ -81,8 +91,10 @@ public class OwnerController {
         }
 
         ownerService.deleteOwnerAccount(ownerPrincipal.ownerId());
-        return ResponseEntity.ok(Map.of(
-                "message", "Owner account deactivated. Profile anonymization is scheduled within 30 days."
-        ));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, authCookieService.clearOwnerToken().toString())
+                .body(Map.of(
+                        "message",
+                        "Owner account deactivated. Profile anonymization is scheduled within 30 days."));
     }
 }

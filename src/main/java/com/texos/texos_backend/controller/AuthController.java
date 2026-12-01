@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -28,6 +29,8 @@ import com.texos.texos_backend.service.JwtService;
 import com.texos.texos_backend.service.GoogleIdentityService;
 import com.texos.texos_backend.service.RestaurantService;
 import com.texos.texos_backend.service.PasswordResetService;
+import com.texos.texos_backend.service.OwnerWelcomeEmailService;
+import com.texos.texos_backend.service.AuthCookieService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -45,6 +48,8 @@ public class AuthController {
     private final GoogleIdentityService googleIdentityService;
     private final RestaurantService restaurantService;
     private final PasswordResetService passwordResetService;
+    private final OwnerWelcomeEmailService welcomeEmailService;
+    private final AuthCookieService authCookieService;
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
@@ -60,7 +65,25 @@ public class AuthController {
                     .body(Map.of("message", "Invalid email or password"));
         }
 
-        return ResponseEntity.ok(createAuthResponse(owner, "Login successful"));
+        return authResponse(owner, "Login successful");
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, authCookieService.clearOwnerToken().toString())
+                .build();
+    }
+
+    @GetMapping("/csrf")
+    public ResponseEntity<Map<String, String>> csrf(HttpServletRequest request) {
+        Object csrfToken = request.getAttribute(
+                com.texos.texos_backend.config.SecurityConfig.rawCsrfTokenAttribute());
+        if (!(csrfToken instanceof String token) || token.isBlank()) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", "Could not initialize the security token."));
+        }
+        return ResponseEntity.ok(Map.of("token", token));
     }
 
     @PostMapping("/forgot-password")
@@ -98,7 +121,7 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "Owner account is inactive"));
         }
-        return ResponseEntity.ok(createAuthResponse(owner, "Google sign-in successful"));
+        return authResponse(owner, "Google sign-in successful");
     }
 
     @PostMapping("/onboarding")
@@ -126,6 +149,7 @@ public class AuthController {
         restaurant.setAddress(request.getAddress());
         restaurant.setEmail(owner.getEmail());
         Restaurant saved = restaurantService.createRestaurant(owner.getId(), restaurant);
+        welcomeEmailService.sendWelcome(owner);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "restaurantId", saved.getId(),
                 "restaurantName", saved.getRestaurantName(),
@@ -217,10 +241,15 @@ public class AuthController {
         response.put("phone", owner.getPhone());
         response.put("avatarIcon", owner.getAvatarIcon());
         response.put("avatarImage", owner.getAvatarImage());
+        ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.ok();
         if (oldTokenIdentity != null && !oldTokenIdentity.equals(owner.getPhone())) {
-            response.put("token", jwtService.generateToken(owner.getPhone(), owner.getTokenVersion()));
+            responseBuilder.header(
+                    HttpHeaders.SET_COOKIE,
+                    authCookieService.ownerToken(
+                            jwtService.generateToken(owner.getPhone(), owner.getTokenVersion()))
+                            .toString());
         }
-        return ResponseEntity.ok(response);
+        return responseBuilder.body(response);
     }
 
     private List<Map<String, Object>> getOwnerRestaurants(Long ownerId) {
@@ -244,13 +273,12 @@ public class AuthController {
                 .orElse(null);
     }
 
-    private Map<String, Object> createAuthResponse(Owner owner, String message) {
+    private ResponseEntity<Map<String, Object>> authResponse(Owner owner, String message) {
         String tokenSubject = owner.getEmail() == null || owner.getEmail().isBlank()
                 ? owner.getPhone() : owner.getEmail();
+        String token = jwtService.generateToken(tokenSubject, owner.getTokenVersion());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("message", message);
-        result.put("token", jwtService.generateToken(tokenSubject, owner.getTokenVersion()));
-        result.put("tokenType", "Bearer");
         result.put("ownerId", owner.getId());
         result.put("fullName", owner.getFullName());
         result.put("email", owner.getEmail());
@@ -259,6 +287,8 @@ public class AuthController {
         List<Map<String, Object>> restaurants = getOwnerRestaurants(owner.getId());
         result.put("restaurants", restaurants);
         result.put("onboardingRequired", restaurants.isEmpty());
-        return result;
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, authCookieService.ownerToken(token).toString())
+                .body(result);
     }
 }

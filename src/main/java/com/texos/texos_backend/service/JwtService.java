@@ -3,6 +3,7 @@ package com.texos.texos_backend.service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Duration;
 import java.util.Date;
 import java.util.UUID;
 
@@ -18,6 +19,9 @@ import io.jsonwebtoken.security.Keys;
 
 @Service
 public class JwtService {
+
+    public static final Duration OWNER_TOKEN_LIFETIME = Duration.ofHours(24);
+    public static final Duration ADMIN_TOKEN_LIFETIME = Duration.ofHours(8);
 
     private final SecretKey secretKey;
 
@@ -37,11 +41,11 @@ public class JwtService {
     }
 
     public String generateToken(String email, int tokenVersion) {
-        return generateToken(email, null, 24 * 60 * 60 * 1000L, tokenVersion);
+        return generateToken(email, null, OWNER_TOKEN_LIFETIME.toMillis(), tokenVersion);
     }
 
     public String generateAdminToken(String username) {
-        return generateToken(username, "TEXOS_ADMIN", 8 * 60 * 60 * 1000L, null);
+        return generateToken(username, "TEXOS_ADMIN", ADMIN_TOKEN_LIFETIME.toMillis(), null);
     }
 
     public String generateKitchenStaffToken(UUID sessionId, Long restaurantId, Date expiresAt) {

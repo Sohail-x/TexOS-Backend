@@ -15,11 +15,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 class ContactMessageServiceTest {
     private final BrevoEmailService emailService = mock(BrevoEmailService.class);
-    private final ContactMessageService service = new ContactMessageService(emailService);
+    private final ContactMessageService service =
+            new ContactMessageService(emailService, new EmailTemplateService());
 
     @BeforeEach
     void configureMail() {
         ReflectionTestUtils.setField(service, "contactTo", "support@example.com");
+        ReflectionTestUtils.setField(service, "fromTexos", "hello@texos.co.in");
     }
 
     @Test
@@ -28,7 +30,9 @@ class ContactMessageServiceTest {
 
         service.send(request);
 
-        verify(emailService).send(
+        verify(emailService).sendFrom(
+                org.mockito.ArgumentMatchers.eq("hello@texos.co.in"),
+                org.mockito.ArgumentMatchers.eq("TexOS"),
                 org.mockito.ArgumentMatchers.eq("support@example.com"),
                 org.mockito.ArgumentMatchers.eq("TexOS contact: Help with setup"),
                 org.mockito.ArgumentMatchers.argThat(text -> text != null
@@ -39,23 +43,30 @@ class ContactMessageServiceTest {
     }
 
     @Test
-    void reportsUnavailableWhenContactEmailIsNotConfigured() {
+    void defaultsContactDestinationToTexosSupport() {
         ReflectionTestUtils.setField(service, "contactTo", "");
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class, () -> service.send(request()));
+        service.send(request());
 
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        verify(emailService).sendFrom(
+                org.mockito.ArgumentMatchers.eq("hello@texos.co.in"),
+                org.mockito.ArgumentMatchers.eq("TexOS"),
+                org.mockito.ArgumentMatchers.eq("support@texos.co.in"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq("customer@example.com"));
     }
 
     @Test
     void reportsUnavailableWhenBrevoRejectsTheMessage() {
         doThrow(new IllegalStateException("Brevo unavailable"))
-            .when(emailService).send(
-                    org.mockito.ArgumentMatchers.anyString(),
-                    org.mockito.ArgumentMatchers.anyString(),
-                    org.mockito.ArgumentMatchers.anyString(),
-                    org.mockito.ArgumentMatchers.anyString()
+        .when(emailService).sendFrom(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()
         );
 
         ResponseStatusException exception = assertThrows(

@@ -29,6 +29,7 @@ public class OwnerService {
     private final RestaurantRepository restaurantRepository;
     private final MenuCategoryRepository menuCategoryRepository;
     private final MenuItemRepository menuItemRepository;
+    private final OwnerWelcomeEmailService welcomeEmailService;
 
     @Transactional
     public Owner registerOwner(Owner owner) {
@@ -49,7 +50,9 @@ public class OwnerService {
             passwordEncoder.encode(owner.getPasswordHash())
         );
 
-        return ownerRepository.save(owner);
+        Owner savedOwner = ownerRepository.save(owner);
+        welcomeEmailService.sendWelcome(savedOwner);
+        return savedOwner;
     }
 
     public Owner getOwnerById(Long ownerId) {

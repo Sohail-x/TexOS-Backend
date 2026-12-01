@@ -41,9 +41,13 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository tokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final BrevoEmailService emailService;
+    private final EmailTemplateService emailTemplateService;
 
     @Value("${app.frontend-origin}")
     private String frontendOrigin;
+
+    @Value("${app.mail.from-noreply:${app.mail.from:}}")
+    private String fromNoreply;
 
     @Transactional
     public void requestReset(String email) {
@@ -109,17 +113,17 @@ public class PasswordResetService {
                 + "/reset-password?token="
                 + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
 
-        String emailText = "Hello " + owner.getFullName() + ",\n\n"
-                + "Use the following link to reset your TexOS password. "
-                + "It expires in 30 minutes and can only be used once:\n\n"
-                + resetUrl + "\n\n"
-                + "If you did not request this, you can ignore this email.";
+        EmailTemplateService.EmailTemplate template =
+                emailTemplateService.ownerPasswordReset(owner.getFullName(), resetUrl);
 
         try {
-            emailService.send(
+            emailService.sendFrom(
+                    fromNoreply,
+                    "TexOS Security",
                     owner.getEmail(),
-                    "Reset your TexOS password",
-                    emailText
+                    template.subject(),
+                    template.body(),
+                    null
             );
 
         } catch (IllegalStateException ex) {

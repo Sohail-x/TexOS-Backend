@@ -43,7 +43,7 @@ public class MenuItemService {
         item.setItemName(request.getItemName().trim());
         item.setDescription(request.getDescription());
         item.setPrice(request.getPrice());
-        item.setImageUrl(request.getImageUrl());
+        item.setImageUrl(validateImageUrl(request.getImageUrl()));
         item.setDisplayOrder(
             request.getDisplayOrder() == null ? 0 : request.getDisplayOrder()
         );
@@ -101,7 +101,7 @@ public class MenuItemService {
         item.setItemName(request.getItemName().trim());
         item.setDescription(request.getDescription());
         item.setPrice(request.getPrice());
-        item.setImageUrl(request.getImageUrl());
+        item.setImageUrl(validateImageUrl(request.getImageUrl()));
 
         if (request.getDisplayOrder() != null) {
             item.setDisplayOrder(request.getDisplayOrder());
@@ -152,5 +152,26 @@ public class MenuItemService {
                 "Display order cannot be negative"
             );
         }
+    }
+
+    private String validateImageUrl(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            return imageUrl;
+        }
+        String value = imageUrl.trim();
+        int colon = value.indexOf(':');
+        if (colon > 0) {
+            StringBuilder scheme = new StringBuilder();
+            for (int index = 0; index < colon; index++) {
+                char character = value.charAt(index);
+                if (character > 0x20 && character != 0x7f) {
+                    scheme.append(character);
+                }
+            }
+            if ("javascript".equalsIgnoreCase(scheme.toString())) {
+                throw new InvalidRequestException("Image URL must not use the javascript scheme");
+            }
+        }
+        return imageUrl;
     }
 }

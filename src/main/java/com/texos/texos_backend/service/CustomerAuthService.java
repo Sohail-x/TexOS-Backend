@@ -66,12 +66,16 @@ public class CustomerAuthService {
     private final CustomerPaymentTransactionRepository paymentTransactionRepository;
     private final OfflineAssistanceRequestRepository assistanceRequestRepository;
     private final BrevoEmailService emailService;
+    private final EmailTemplateService emailTemplateService;
 
     @Value("${app.customer-base-url:}")
     private String customerBaseUrl;
 
     @Value("${app.frontend-origin:}")
     private String frontendOrigin;
+
+    @Value("${app.mail.from-noreply:${app.mail.from:}}")
+    private String fromNoreply;
 
     @Transactional
     public CustomerAuthResponse register(CustomerRegisterRequest request) {
@@ -211,16 +215,16 @@ public class CustomerAuthService {
                 + URLEncoder.encode(request.getQrToken(), StandardCharsets.UTF_8)
                 + "/reset-password?token="
                 + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
-        String emailText = "Hello " + customer.getCustomerName() + ",\n\n"
-                + "Use the following link to reset your TexOS customer password. "
-                + "It expires in 30 minutes and can only be used once:\n\n"
-                + resetUrl + "\n\n"
-                + "If you did not request this, you can ignore this email.";
+        EmailTemplateService.EmailTemplate template =
+                emailTemplateService.customerPasswordReset(customer.getCustomerName(), resetUrl);
         try {
-            emailService.send(
+            emailService.sendFrom(
+                    fromNoreply,
+                    "TexOS Security",
                     normalizedEmail,
-                    "Reset your TexOS customer password",
-                    emailText);
+                    template.subject(),
+                    template.body(),
+                    null);
         } catch (IllegalStateException ex) {
             log.error("Customer password reset email delivery failed: {}", ex.getMessage());
             throw new ResponseStatusException(

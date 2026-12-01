@@ -2,6 +2,7 @@ package com.texos.texos_backend.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.texos.texos_backend.entity.Restaurant;
+import com.texos.texos_backend.entity.Owner;
 import com.texos.texos_backend.entity.Subscription;
 import com.texos.texos_backend.entity.SubscriptionPayment;
 import com.texos.texos_backend.entity.SubscriptionPlan;
@@ -80,11 +81,27 @@ class SubscriptionServiceTest {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         TrialClaimRepository claims = mock(TrialClaimRepository.class);
         RestaurantRepository restaurants = mock(RestaurantRepository.class);
-        SubscriptionService service = service(plans, subscriptions, mock(SubscriptionPaymentRepository.class),
-                claims, restaurants, mock(WebhookEventRepository.class), mock(PhonePeGateway.class));
         Restaurant restaurant = new Restaurant();
         restaurant.setId(13L);
+        restaurant.setOwner(new Owner());
+        restaurant.getOwner().setEmail("owner@example.com");
         SubscriptionPlan trial = plan(4L, "0.00", 30);
+        BrevoEmailService emailService = mock(BrevoEmailService.class);
+        SubscriptionEmailService subscriptionEmailService =
+                new SubscriptionEmailService(emailService, new EmailTemplateService());
+        ReflectionTestUtils.setField(
+                subscriptionEmailService, "fromTexos", "hello@texos.co.in");
+        doThrow(new IllegalStateException("Brevo unavailable"))
+                .when(emailService).sendFrom(
+                        eq("hello@texos.co.in"),
+                        eq("TexOS"),
+                        eq("owner@example.com"),
+                        contains("TexOS subscription"),
+                        contains("Plan: Growth"),
+                        eq(null));
+        SubscriptionService service = service(plans, subscriptions, mock(SubscriptionPaymentRepository.class),
+                claims, restaurants, mock(WebhookEventRepository.class),
+                mock(PhonePeGateway.class), subscriptionEmailService);
         when(restaurants.findOwnedForUpdate(13L, 8L)).thenReturn(Optional.of(restaurant));
         when(claims.existsById(13L)).thenReturn(false);
         when(plans.findFirstByTrialPlanTrueAndActiveTrue()).thenReturn(Optional.of(trial));
@@ -100,6 +117,13 @@ class SubscriptionServiceTest {
         assertEquals(30L, java.time.Duration.between(
                 (LocalDateTime) result.get("startDate"), (LocalDateTime) result.get("endDate")).toDays());
         verify(claims).save(any());
+        verify(emailService).sendFrom(
+                eq("hello@texos.co.in"),
+                eq("TexOS"),
+                eq("owner@example.com"),
+                eq("TexOS subscription trialing"),
+                contains("Status: TRIALING"),
+                eq(null));
         when(claims.existsById(13L)).thenReturn(true);
         assertThrows(ResourceConflictException.class, () -> service.startTrial(13L, 8L));
         verify(subscriptions, times(1)).save(any());
@@ -168,12 +192,17 @@ class SubscriptionServiceTest {
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         RestaurantRepository restaurants = mock(RestaurantRepository.class);
         PhonePeGateway gateway = mock(PhonePeGateway.class);
+        SubscriptionEmailService subscriptionEmailService = mock(SubscriptionEmailService.class);
         SubscriptionService service = service(mock(SubscriptionPlanRepository.class), subscriptions, payments,
-                mock(TrialClaimRepository.class), restaurants, mock(WebhookEventRepository.class), gateway);
+                mock(TrialClaimRepository.class), restaurants, mock(WebhookEventRepository.class), gateway,
+                subscriptionEmailService);
         setSubscriptionCredentials(service);
 
         Restaurant restaurant = new Restaurant();
         restaurant.setId(13L);
+        Owner owner = new Owner();
+        owner.setEmail("owner@example.com");
+        restaurant.setOwner(owner);
         SubscriptionPlan plan = plan(6L, "499.00", 30);
         Subscription subscription = new Subscription();
         subscription.setId(9L);
@@ -195,6 +224,7 @@ class SubscriptionServiceTest {
         assertEquals("CAPTURED", payment.getPaymentStatus());
         assertTrue(payment.isProviderVerified());
         assertEquals("ACTIVE", subscription.getStatus().name());
+        verify(subscriptionEmailService).sendConfirmation(restaurant, subscription);
         verify(gateway).getOrderStatus(eq("texos-subscriptions"), any(), eq(payment.getMerchantOrderId()), eq(49900L));
     }
 
@@ -268,8 +298,22 @@ class SubscriptionServiceTest {
             RestaurantRepository restaurants,
             WebhookEventRepository events,
             PhonePeGateway gateway) {
+        return service(plans, subscriptions, payments, claims, restaurants, events, gateway,
+                mock(SubscriptionEmailService.class));
+    }
+
+    private SubscriptionService service(
+            SubscriptionPlanRepository plans,
+            SubscriptionRepository subscriptions,
+            SubscriptionPaymentRepository payments,
+            TrialClaimRepository claims,
+            RestaurantRepository restaurants,
+            WebhookEventRepository events,
+            PhonePeGateway gateway,
+            SubscriptionEmailService subscriptionEmailService) {
         return new SubscriptionService(
-                plans, subscriptions, payments, claims, restaurants, events, new ObjectMapper(), gateway);
+                plans, subscriptions, payments, claims, restaurants, events,
+                new ObjectMapper(), gateway, subscriptionEmailService);
     }
 
     private SubscriptionPlan plan(Long id, String price, int duration) {

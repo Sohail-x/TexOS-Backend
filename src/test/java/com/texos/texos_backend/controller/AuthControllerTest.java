@@ -10,13 +10,17 @@ import static org.mockito.Mockito.when;
 
 import com.texos.texos_backend.config.AuthenticatedOwnerPrincipal;
 import com.texos.texos_backend.dto.LoginRequest;
+import com.texos.texos_backend.dto.GoogleOnboardingRequest;
 import com.texos.texos_backend.entity.Owner;
+import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.repository.OwnerRepository;
 import com.texos.texos_backend.repository.RestaurantRepository;
 import com.texos.texos_backend.service.GoogleIdentityService;
 import com.texos.texos_backend.service.JwtService;
 import com.texos.texos_backend.service.PasswordResetService;
 import com.texos.texos_backend.service.RestaurantService;
+import com.texos.texos_backend.service.OwnerWelcomeEmailService;
+import com.texos.texos_backend.service.AuthCookieService;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,6 +122,45 @@ class AuthControllerTest {
         verify(restaurants, times(1)).findAllByOwnerIdAndActiveTrue(owner.getId());
     }
 
+    @Test
+    void googleOnboardingSendsWelcomeEmailAfterRestaurantCreation() {
+        OwnerRepository owners = mock(OwnerRepository.class);
+        RestaurantRepository restaurants = mock(RestaurantRepository.class);
+        RestaurantService restaurantService = mock(RestaurantService.class);
+        OwnerWelcomeEmailService welcomeEmailService = mock(OwnerWelcomeEmailService.class);
+        AuthController controller = new AuthController(
+                owners,
+                restaurants,
+                mock(PasswordEncoder.class),
+                mock(JwtService.class),
+                mock(GoogleIdentityService.class),
+                restaurantService,
+                mock(PasswordResetService.class),
+                welcomeEmailService,
+                new AuthCookieService(true, "Lax", ""));
+        Owner owner = owner();
+        when(owners.findByEmailAndDeletedAtIsNull(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(owners.existsByPhoneAndIdNot("9876543210", owner.getId())).thenReturn(false);
+        when(restaurants.findAllByOwnerIdAndActiveTrue(owner.getId())).thenReturn(List.of());
+        Restaurant restaurant = new Restaurant();
+        restaurant.setId(9L);
+        restaurant.setRestaurantName("Saffron Cafe");
+        restaurant.setPhone("9876543210");
+        when(restaurantService.createRestaurant(
+                org.mockito.ArgumentMatchers.eq(owner.getId()),
+                org.mockito.ArgumentMatchers.any(Restaurant.class)))
+                .thenReturn(restaurant);
+        GoogleOnboardingRequest request = new GoogleOnboardingRequest();
+        request.setRestaurantName("Saffron Cafe");
+        request.setPhone("9876543210");
+
+        var response = controller.completeGoogleOnboarding(
+                ownerAuthentication(owner), request);
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode());
+        verify(welcomeEmailService).sendWelcome(owner);
+    }
+
     private static AuthController controller(
             OwnerRepository owners,
             RestaurantRepository restaurants,
@@ -130,7 +173,9 @@ class AuthControllerTest {
                 jwtService,
                 mock(GoogleIdentityService.class),
                 mock(RestaurantService.class),
-                mock(PasswordResetService.class));
+                mock(PasswordResetService.class),
+                mock(OwnerWelcomeEmailService.class),
+                new AuthCookieService(true, "Lax", ""));
     }
 
     private static Owner owner() {

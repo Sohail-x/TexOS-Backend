@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -26,12 +27,8 @@ public class BrevoEmailService {
     private static final URI BREVO_URI =
             URI.create("https://api.brevo.com/v3/smtp/email");
 
-    private static final HttpClient HTTP_CLIENT =
-            HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .build();
-
     private final ObjectMapper objectMapper;
+    private final HttpClient httpClient;
 
     @Value("${app.mail.brevo-api-key:}")
     private String apiKey;
@@ -42,8 +39,16 @@ public class BrevoEmailService {
     @Value("${app.mail.sender-name:TexOS}")
     private String senderName;
 
+    @Autowired
     public BrevoEmailService(ObjectMapper objectMapper) {
+        this(objectMapper, HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build());
+    }
+
+    BrevoEmailService(ObjectMapper objectMapper, HttpClient httpClient) {
         this.objectMapper = objectMapper;
+        this.httpClient = httpClient;
     }
 
     public void send(String recipient, String subject, String textContent) {
@@ -56,15 +61,25 @@ public class BrevoEmailService {
             String textContent,
             String replyTo) {
 
+        sendFrom(senderEmail, senderName, recipient, subject, textContent, replyTo);
+    }
+
+    public void sendFrom(
+            String fromEmail,
+            String fromName,
+            String recipient,
+            String subject,
+            String textContent,
+            String replyTo) {
         if (apiKey == null || apiKey.isBlank()
-                || senderEmail == null || senderEmail.isBlank()) {
+                || fromEmail == null || fromEmail.isBlank()) {
             throw new IllegalStateException(
                     "Brevo email configuration is missing.");
         }
 
         Map<String, Object> sender = new LinkedHashMap<>();
-        sender.put("name", senderName);
-        sender.put("email", senderEmail);
+        sender.put("name", fromName == null || fromName.isBlank() ? "TexOS" : fromName);
+        sender.put("email", fromEmail);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sender", sender);
@@ -87,7 +102,7 @@ public class BrevoEmailService {
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
 
-            HttpResponse<String> response = HTTP_CLIENT.send(
+            HttpResponse<String> response = httpClient.send(
                     request,
                     HttpResponse.BodyHandlers.ofString()
             );

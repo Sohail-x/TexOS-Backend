@@ -40,9 +40,12 @@ class PasswordResetServiceTest {
         passwordEncoder = mock(PasswordEncoder.class);
         emailService = mock(BrevoEmailService.class);
 
-        service = new PasswordResetService(ownerRepository, tokenRepository, passwordEncoder, emailService);
+        service = new PasswordResetService(
+                ownerRepository, tokenRepository, passwordEncoder, emailService,
+                new EmailTemplateService());
 
         ReflectionTestUtils.setField(service, "frontendOrigin","https://texos.example");
+        ReflectionTestUtils.setField(service, "fromNoreply", "noreply@texos.co.in");
     }
 
     @Test
@@ -66,10 +69,13 @@ void sendsOneTimeResetLinkAndStoresOnlyItsHash() throws Exception {
     ArgumentCaptor<String> contentCaptor =
             ArgumentCaptor.forClass(String.class);
 
-    verify(emailService).send(
+    verify(emailService).sendFrom(
+            eq("noreply@texos.co.in"),
+            eq("TexOS Security"),
             recipientCaptor.capture(),
             subjectCaptor.capture(),
-            contentCaptor.capture()
+            contentCaptor.capture(),
+            eq(null)
     );
 
     PasswordResetToken savedToken = tokenCaptor.getValue();
