@@ -167,6 +167,8 @@ public class SecurityConfig {
                 .authenticationEntryPoint(jsonAuthenticationEntryPoint()))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+                .requestMatchers("/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/owners/register").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/contact").permitAll()

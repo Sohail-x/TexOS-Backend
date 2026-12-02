@@ -148,5 +148,25 @@
     "name": "app.mail.brevo-api-key",
     "type": "java.lang.String",
     "description": "A description for 'app.mail.brevo-api-key'"
+  },
+  {
+    "name": "app.auth.cookie.domain",
+    "type": "java.lang.String",
+    "description": "A description for 'app.auth.cookie.domain'"
+  },
+  {
+    "name": "app.auth.cookie.same-site",
+    "type": "java.lang.String",
+    "description": "A description for 'app.auth.cookie.same-site'"
+  },
+  {
+    "name": "app.auth.cookie.secure",
+    "type": "java.lang.String",
+    "description": "A description for 'app.auth.cookie.secure'"
+  },
+  {
+    "name": "app.retention.enabled",
+    "type": "java.lang.String",
+    "description": "A description for 'app.retention.enabled'"
   }
 ]}
