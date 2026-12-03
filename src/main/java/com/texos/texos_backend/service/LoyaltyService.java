@@ -104,7 +104,7 @@ public class LoyaltyService {
       Integer historyPage,Integer historySize) {
   boolean paginated=historyPage!=null||historySize!=null;
   if(paginated&&(historyPage==null||historySize==null||historyPage<0||historySize<1||historySize>100))
-   throw new IllegalArgumentException("History page must be non-negative and page size must be between 1 and 100");
+   throw new InvalidRequestException("History page must be non-negative and page size must be between 1 and 100");
   if(from==null&&to==null) {
    if(paginated) {
     int pageSize=java.util.Objects.requireNonNull(historySize);
@@ -116,10 +116,10 @@ public class LoyaltyService {
    }
    return new CustomerHistory(transactions.findCustomerSummaries(restaurantId,customerId,PageRequest.of(0,100)),false);
   }
-  if(from==null||to==null)throw new IllegalArgumentException("Both history dates are required");
+  if(from==null||to==null)throw new InvalidRequestException("Both history dates are required");
   java.time.LocalDate start=java.time.LocalDate.parse(from);
   java.time.LocalDate end=java.time.LocalDate.parse(to);
-  if(end.isBefore(start))throw new IllegalArgumentException("History end date must not be before start date");
+  if(end.isBefore(start))throw new InvalidRequestException("History end date must not be before start date");
   LocalDateTime fromTime=start.atStartOfDay();
   LocalDateTime toTime=end.plusDays(1).atStartOfDay().minusNanos(1);
   if(!paginated)
@@ -160,7 +160,7 @@ public class LoyaltyService {
   int conversionPoints=num(body.get("conversionPoints"),p.getConversionPoints());
   BigDecimal conversionInr=decimal(body.get("conversionInr"),p.getConversionInr());
   if(rate<1||rate>10000||minPoints<1||minAmount.signum()<0||(expiry!=null&&(expiry<1||expiry>3650))
-      ||conversionPoints<1||conversionInr.signum()<=0) throw new IllegalArgumentException("Invalid loyalty settings");
+      ||conversionPoints<1||conversionInr.signum()<=0) throw new InvalidRequestException("Invalid loyalty settings");
   p.setEnabled(enabled);p.setPointsPer100(rate);p.setMinimumRedemptionPoints(minPoints);p.setMinimumOrderAmount(minAmount);p.setPointsExpiryDays(expiry);
   p.setConversionPoints(conversionPoints);p.setConversionInr(conversionInr.setScale(2,RoundingMode.HALF_UP));
   LoyaltyProgram saved=measureRepositoryOperation(Stage.OWNER_SETTINGS_SAVE,()->programs.save(p));
@@ -193,25 +193,25 @@ public class LoyaltyService {
   else x=measureRepositoryOperation(Stage.OWNER_REWARD_LOCK,()->rewards.lockReward(rewardId,id).orElseThrow(()->new ResourceNotFoundException("Reward not found")));
   String name=str(body.get("rewardName"));String type=str(body.get("rewardType")).toUpperCase(Locale.ROOT);
   int points=num(body.get("pointsRequired"),0);
-  if(name.isBlank()||points<1||!Set.of("FREE_ITEM","PERCENTAGE_DISCOUNT","FIXED_DISCOUNT").contains(type)) throw new IllegalArgumentException("Enter a reward name, valid reward type, and positive points");
+  if(name.isBlank()||points<1||!Set.of("FREE_ITEM","PERCENTAGE_DISCOUNT","FIXED_DISCOUNT").contains(type)) throw new InvalidRequestException("Enter a reward name, valid reward type, and positive points");
   String image=str(body.get("imageUrl"));
   if(image.length()>3_000_000 || (!image.isBlank()
       && !(image.matches("(?is)^data:image/(png|jpeg|webp);base64,[a-z0-9+/=]+$")
            || image.matches("(?i)^https://[^\\s]+$"))))
-   throw new IllegalArgumentException("Reward image must be a PNG, JPEG, or WebP image under 2 MB, or a trusted HTTPS image URL");
+   throw new InvalidRequestException("Reward image must be a PNG, JPEG, or WebP image under 2 MB, or a trusted HTTPS image URL");
   x.setRewardName(name);x.setDescription(str(body.get("description")));x.setImageUrl(image);x.setRewardType(type);x.setPointsRequired(points);
   x.setMinimumOrderAmount(nullableDecimal(body.get("minimumOrderAmount")));
   x.setDiscountPercentage(nullableDecimal(body.get("discountPercentage")));x.setDiscountAmount(nullableDecimal(body.get("discountAmount")));x.setMaximumDiscount(nullableDecimal(body.get("maximumDiscount")));
   x.setTotalQuantity(nullableInt(body.get("totalQuantity")));x.setRemainingQuantity(nullableInt(body.get("remainingQuantity")));
   x.setMaxRedemptions(nullableInt(body.get("maxRedemptions")));x.setStartDate(date(body.get("startDate")));x.setExpiryDate(date(body.get("expiryDate")));
-  if(type.equals("FREE_ITEM")) {Long menuId=nullableLong(body.get("menuItemId"));MenuItem item=menuId==null?null:measureRepositoryOperation(Stage.OWNER_MENU_ITEM_LOOKUP,()->menuItems.findById(menuId).orElseThrow(()->new ResourceNotFoundException("Menu item not found")));if(item==null||!item.isAvailable()||!item.getCategory().getRestaurant().getId().equals(id))throw new IllegalArgumentException("Select an available menu item from this restaurant");x.setMenuItem(item);}
-  if(type.equals("PERCENTAGE_DISCOUNT")&&(x.getDiscountPercentage()==null||x.getDiscountPercentage().signum()<=0||x.getDiscountPercentage().compareTo(new BigDecimal("100"))>0))throw new IllegalArgumentException("Discount percentage must be between 0 and 100");
-  if(type.equals("FIXED_DISCOUNT")&&(x.getDiscountAmount()==null||x.getDiscountAmount().signum()<=0))throw new IllegalArgumentException("Enter a valid fixed discount amount");
-  if(x.getTotalQuantity()!=null&&x.getTotalQuantity()<1)throw new IllegalArgumentException("Quantity must be positive");
-  if(x.getRemainingQuantity()!=null&&(x.getRemainingQuantity()<0 || (x.getTotalQuantity()!=null&&x.getRemainingQuantity()>x.getTotalQuantity())))throw new IllegalArgumentException("Remaining quantity must be between zero and total quantity");
-  if(x.getMaxRedemptions()!=null&&x.getMaxRedemptions()<1)throw new IllegalArgumentException("Maximum redemptions must be positive");
-  if(x.getMinimumOrderAmount()!=null&&x.getMinimumOrderAmount().signum()<0)throw new IllegalArgumentException("Minimum order amount cannot be negative");
-  if(x.getStartDate()!=null&&x.getExpiryDate()!=null&&!x.getExpiryDate().isAfter(x.getStartDate()))throw new IllegalArgumentException("Expiry date must be after the start date");
+  if(type.equals("FREE_ITEM")) {Long menuId=nullableLong(body.get("menuItemId"));MenuItem item=menuId==null?null:measureRepositoryOperation(Stage.OWNER_MENU_ITEM_LOOKUP,()->menuItems.findById(menuId).orElseThrow(()->new ResourceNotFoundException("Menu item not found")));if(item==null||!item.isAvailable()||!item.getCategory().getRestaurant().getId().equals(id))throw new InvalidRequestException("Select an available menu item from this restaurant");x.setMenuItem(item);}
+  if(type.equals("PERCENTAGE_DISCOUNT")&&(x.getDiscountPercentage()==null||x.getDiscountPercentage().signum()<=0||x.getDiscountPercentage().compareTo(new BigDecimal("100"))>0))throw new InvalidRequestException("Discount percentage must be between 0 and 100");
+  if(type.equals("FIXED_DISCOUNT")&&(x.getDiscountAmount()==null||x.getDiscountAmount().signum()<=0))throw new InvalidRequestException("Enter a valid fixed discount amount");
+  if(x.getTotalQuantity()!=null&&x.getTotalQuantity()<1)throw new InvalidRequestException("Quantity must be positive");
+  if(x.getRemainingQuantity()!=null&&(x.getRemainingQuantity()<0 || (x.getTotalQuantity()!=null&&x.getRemainingQuantity()>x.getTotalQuantity())))throw new InvalidRequestException("Remaining quantity must be between zero and total quantity");
+  if(x.getMaxRedemptions()!=null&&x.getMaxRedemptions()<1)throw new InvalidRequestException("Maximum redemptions must be positive");
+  if(x.getMinimumOrderAmount()!=null&&x.getMinimumOrderAmount().signum()<0)throw new InvalidRequestException("Minimum order amount cannot be negative");
+  if(x.getStartDate()!=null&&x.getExpiryDate()!=null&&!x.getExpiryDate().isAfter(x.getStartDate()))throw new InvalidRequestException("Expiry date must be after the start date");
   x.setActive(body.get("active")==null||Boolean.TRUE.equals(body.get("active")));
   LoyaltyReward saved=measureRepositoryOperation(Stage.OWNER_REWARD_SAVE,()->rewards.save(x));
   audit(r,rewardId==null?"REWARD_CREATED":"REWARD_UPDATED","REWARD",saved.getId(),saved.getRewardName()+" ("+saved.getRewardType()+")");
@@ -362,19 +362,19 @@ public class LoyaltyService {
  @Transactional
  public void applyRewardToOrder(Long rewardId,Customer customer,Restaurant restaurant,RestaurantOrder order,BigDecimal eligibleSubtotal) {
   if(rewardId==null)return;
-  LoyaltyProgram p=programs.findByRestaurant_Id(restaurant.getId()).orElseThrow(()->new IllegalArgumentException("Loyalty program is not enabled"));
-  if(!p.isEnabled())throw new IllegalArgumentException("Loyalty program is disabled");
+  LoyaltyProgram p=programs.findByRestaurant_Id(restaurant.getId()).orElseThrow(()->new InvalidRequestException("Loyalty program is not enabled"));
+  if(!p.isEnabled())throw new InvalidRequestException("Loyalty program is disabled");
   LoyaltyReward r=rewards.lockReward(rewardId,restaurant.getId()).orElseThrow(()->new ResourceNotFoundException("Reward not found"));
-  if(!available(r)||eligibleSubtotal.compareTo(p.getMinimumOrderAmount())<0||(r.getMinimumOrderAmount()!=null&&eligibleSubtotal.compareTo(r.getMinimumOrderAmount())<0))throw new IllegalArgumentException("Reward is not eligible for this order");
-  LoyaltyAccount a=accounts.lockAccount(restaurant.getId(),customer.getId()).orElseThrow(()->new IllegalArgumentException("No loyalty points available"));
+  if(!available(r)||eligibleSubtotal.compareTo(p.getMinimumOrderAmount())<0||(r.getMinimumOrderAmount()!=null&&eligibleSubtotal.compareTo(r.getMinimumOrderAmount())<0))throw new InvalidRequestException("Reward is not eligible for this order");
+  LoyaltyAccount a=accounts.lockAccount(restaurant.getId(),customer.getId()).orElseThrow(()->new InvalidRequestException("No loyalty points available"));
   expireAvailableLots(a);
-  if(a.getAvailablePoints()<Math.max(p.getMinimumRedemptionPoints(),r.getPointsRequired()))throw new IllegalArgumentException("Insufficient loyalty points");
-  if(r.getRemainingQuantity()!=null&&r.getRemainingQuantity()<1)throw new IllegalArgumentException("Reward is out of stock");
-  if(r.getMaxRedemptions()!=null&&r.getRedemptionCount()>=r.getMaxRedemptions())throw new IllegalArgumentException("Reward redemption limit reached");
+  if(a.getAvailablePoints()<Math.max(p.getMinimumRedemptionPoints(),r.getPointsRequired()))throw new InvalidRequestException("Insufficient loyalty points");
+  if(r.getRemainingQuantity()!=null&&r.getRemainingQuantity()<1)throw new InvalidRequestException("Reward is out of stock");
+  if(r.getMaxRedemptions()!=null&&r.getRedemptionCount()>=r.getMaxRedemptions())throw new InvalidRequestException("Reward redemption limit reached");
   BigDecimal discount=BigDecimal.ZERO;
   if("PERCENTAGE_DISCOUNT".equals(r.getRewardType())) {discount=eligibleSubtotal.multiply(r.getDiscountPercentage()).divide(new BigDecimal("100"),2,RoundingMode.HALF_UP);if(r.getMaximumDiscount()!=null)discount=discount.min(r.getMaximumDiscount());}
   if("FIXED_DISCOUNT".equals(r.getRewardType())) discount=r.getDiscountAmount().min(eligibleSubtotal);
-  if("FREE_ITEM".equals(r.getRewardType())) {MenuItem mi=r.getMenuItem();if(mi==null||!mi.isAvailable()||mi.getCategory()==null||!mi.getCategory().isActive()||!mi.getCategory().getRestaurant().getId().equals(restaurant.getId()))throw new IllegalArgumentException("The reward item is no longer available");OrderItem free=new OrderItem();free.setOrder(order);free.setMenuItem(mi);free.setItemName(mi.getItemName()+" (Reward)");free.setUnitPrice(BigDecimal.ZERO);free.setQuantity(1);free.setLineTotal(BigDecimal.ZERO);order.getItems().add(free);}
+  if("FREE_ITEM".equals(r.getRewardType())) {MenuItem mi=r.getMenuItem();if(mi==null||!mi.isAvailable()||mi.getCategory()==null||!mi.getCategory().isActive()||!mi.getCategory().getRestaurant().getId().equals(restaurant.getId()))throw new InvalidRequestException("The reward item is no longer available");OrderItem free=new OrderItem();free.setOrder(order);free.setMenuItem(mi);free.setItemName(mi.getItemName()+" (Reward)");free.setUnitPrice(BigDecimal.ZERO);free.setQuantity(1);free.setLineTotal(BigDecimal.ZERO);order.getItems().add(free);}
   a.setAvailablePoints(a.getAvailablePoints()-r.getPointsRequired());accounts.save(a);
   if(r.getRemainingQuantity()!=null)r.setRemainingQuantity(r.getRemainingQuantity()-1);r.setRedemptionCount(r.getRedemptionCount()+1);
   LoyaltyRedemption red=new LoyaltyRedemption();red.setRestaurant(restaurant);red.setCustomer(customer);red.setReward(r);red.setOrder(order);red.setPointsUsed(r.getPointsRequired());red.setDiscountValue(discount);red.setStatus("PENDING");red.setExpiresAt(LocalDateTime.now().plusHours(2));red.setRedemptionCode("TXR-"+UUID.randomUUID().toString().replace("-","").substring(0,12).toUpperCase(Locale.ROOT));redemptions.save(red);
@@ -385,13 +385,13 @@ public class LoyaltyService {
  @Transactional
  public void applyPointConversionToOrder(Integer points,Customer customer,Restaurant restaurant,RestaurantOrder order,BigDecimal eligibleSubtotal) {
   if(points==null)return;
-  LoyaltyProgram p=programs.findByRestaurant_Id(restaurant.getId()).orElseThrow(()->new IllegalArgumentException("Loyalty program is not enabled"));
-  if(!p.isEnabled())throw new IllegalArgumentException("Loyalty program is disabled");
-  if(points<1)throw new IllegalArgumentException("Enter a positive number of points");
-  if(points<p.getMinimumRedemptionPoints())throw new IllegalArgumentException("Minimum redemption is "+p.getMinimumRedemptionPoints()+" points");
-  LoyaltyAccount a=accounts.lockAccount(restaurant.getId(),customer.getId()).orElseThrow(()->new IllegalArgumentException("No loyalty points available"));
+  LoyaltyProgram p=programs.findByRestaurant_Id(restaurant.getId()).orElseThrow(()->new InvalidRequestException("Loyalty program is not enabled"));
+  if(!p.isEnabled())throw new InvalidRequestException("Loyalty program is disabled");
+  if(points<1)throw new InvalidRequestException("Enter a positive number of points");
+  if(points<p.getMinimumRedemptionPoints())throw new InvalidRequestException("Minimum redemption is "+p.getMinimumRedemptionPoints()+" points");
+  LoyaltyAccount a=accounts.lockAccount(restaurant.getId(),customer.getId()).orElseThrow(()->new InvalidRequestException("No loyalty points available"));
   expireAvailableLots(a);
-  if(a.getAvailablePoints()<points)throw new IllegalArgumentException("Insufficient loyalty points");
+  if(a.getAvailablePoints()<points)throw new InvalidRequestException("Insufficient loyalty points");
 
   int maxRedeemablePoints = eligibleSubtotal
       .multiply(BigDecimal.valueOf(p.getConversionPoints()))
@@ -409,7 +409,7 @@ public class LoyaltyService {
       .multiply(BigDecimal.valueOf(points))
       .divide(BigDecimal.valueOf(p.getConversionPoints()),2,RoundingMode.HALF_UP);
   discount=discount.min(eligibleSubtotal).setScale(2,RoundingMode.HALF_UP);
-  if(discount.signum()<0)throw new IllegalArgumentException("Invalid reward discount");
+  if(discount.signum()<0)throw new InvalidRequestException("Invalid reward discount");
   a.setAvailablePoints(a.getAvailablePoints()-points);accounts.save(a);
   LoyaltyRedemption red=new LoyaltyRedemption();
   red.setRestaurant(restaurant);red.setCustomer(customer);red.setReward(null);red.setOrder(order);
@@ -507,7 +507,7 @@ public class LoyaltyService {
    allocations.save(allocation);
    remaining-=take;
   }
-  if(remaining>0) throw new IllegalArgumentException("Your available points have expired or changed. Refresh and try again.");
+  if(remaining>0) throw new InvalidRequestException("Your available points have expired or changed. Refresh and try again.");
  }
  private void finalizePointAllocations(LoyaltyRedemption redemption) {
   for(LoyaltyPointAllocation allocation:allocations.findAllByRedemption_IdAndStatus(redemption.getId(),"RESERVED")) {

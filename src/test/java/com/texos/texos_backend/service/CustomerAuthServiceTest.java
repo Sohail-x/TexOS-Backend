@@ -107,7 +107,7 @@ class CustomerAuthServiceTest {
                 eq("noreply@texos.co.in"),
                 eq("TexOS Security"),
                 eq("asha@example.test"),
-                eq("Reset your TexOS customer password"),
+                eq("Reset your password"),
                 contains("https://frontend.example/menu/table-token/reset-password?token="),
                 eq(null));
     }
@@ -137,7 +137,7 @@ class CustomerAuthServiceTest {
                 eq("noreply@texos.co.in"),
                 eq("TexOS Security"),
                 eq("asha@example.test"),
-                eq("Reset your TexOS customer password"),
+                eq("Reset your password"),
                 contains("https://menu.example/menu/table-token/reset-password?token="),
                 eq(null));
     }
