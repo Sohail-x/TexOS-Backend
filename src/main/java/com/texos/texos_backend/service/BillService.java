@@ -227,6 +227,7 @@ public class BillService {
         response.setOrderNumbers(orderNumbers);
         response.setBillNumbers(List.of(bill.getBillNumber()));
         response.setRestaurantName(latestOrder.getRestaurant().getRestaurantName());
+        response.setGstin(latestOrder.getRestaurant().getGstin());
         response.setTableNumber(latestOrder.getTable().getTableNumber());
         response.setPaymentStatus(aggregatePaymentStatus(sittingOrders));
         response.setOrderStatuses(sittingOrders.stream().map(RestaurantOrder::getOrderStatus).toList());

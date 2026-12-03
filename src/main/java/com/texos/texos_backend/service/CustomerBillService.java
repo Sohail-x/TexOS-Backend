@@ -168,6 +168,7 @@ public class CustomerBillService {
         result.setBillNumber(firstBill.getBillNumber());
         result.setBillVersion(firstBill.getBillVersion());
         result.setRestaurantName(firstBill.getRestaurantName());
+        result.setGstin(firstBill.getGstin());
         result.setTableNumber(firstBill.getTableNumber());
         result.setTaxMode(firstBill.getTaxMode());
         result.setTaxRate(firstBill.getTaxRate());

@@ -1,0 +1,1 @@
+ALTER TABLE restaurants ADD COLUMN gstin VARCHAR(15) NULL;

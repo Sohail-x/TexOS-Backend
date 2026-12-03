@@ -25,6 +25,7 @@ public class BillResponse {
     private List<String> orderNumbers;
     private List<String> billNumbers;
     private String restaurantName;
+    private String gstin;
     private String tableNumber;
     private PaymentStatus paymentStatus;
     private List<OrderStatus> orderStatuses;

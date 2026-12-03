@@ -260,6 +260,7 @@ public class AuthController {
             item.put("address", restaurant.getAddress());
             item.put("phone", restaurant.getPhone());
             item.put("email", restaurant.getEmail());
+            item.put("gstin", restaurant.getGstin());
             item.put("googleMapsUrl", restaurant.getGoogleMapsUrl());
             item.put("active", restaurant.isActive());
             return item;

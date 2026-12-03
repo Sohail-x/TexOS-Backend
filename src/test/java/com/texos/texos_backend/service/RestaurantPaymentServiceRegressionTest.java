@@ -151,6 +151,7 @@ class RestaurantPaymentServiceRegressionTest {
         Restaurant restaurant = new Restaurant();
         restaurant.setId(4L);
         restaurant.setRestaurantName("Test Restaurant");
+        restaurant.setGstin("19ABCDE1234F1Z5");
         RestaurantTable table = new RestaurantTable();
         table.setId(8L);
         table.setTableNumber("8");
@@ -247,6 +248,7 @@ class RestaurantPaymentServiceRegressionTest {
         assertTrue(receiptJson.contains("\"subtotal\":35.00"));
         assertTrue(receiptJson.contains("\"taxAmount\":3.50"));
         assertTrue(receiptJson.contains("\"serviceChargeAmount\":1.75"));
+        assertTrue(receiptJson.contains("\"restaurantGstin\":\"19ABCDE1234F1Z5\""));
         assertTrue(receiptJson.contains("\"billNumbers\":[\"INV/12\"]"));
         assertTrue(receiptJson.contains("\"orderNumbers\":[\"TX-#104\",\"TX-#105\"]"));
         assertEquals(31L, result.get("transactionId"));

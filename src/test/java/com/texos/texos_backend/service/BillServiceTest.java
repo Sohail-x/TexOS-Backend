@@ -58,6 +58,7 @@ class BillServiceTest {
                 repository, mock(OrderCalculationService.class), mock(RestaurantOrderRepository.class));
         Restaurant restaurant = new Restaurant();
         restaurant.setRestaurantName("Test restaurant");
+        restaurant.setGstin("19ABCDE1234F1Z5");
         RestaurantTable table = new RestaurantTable();
         table.setTableNumber("T1");
         RestaurantOrder firstOrder = order(1L, "first", restaurant, table);
@@ -72,6 +73,7 @@ class BillServiceTest {
         assertEquals(List.of("first", "second"),
                 result.stream().map(BillResponse::getOrderNumber).toList());
         assertEquals("Soup", result.get(0).getItems().get(0).getItemName());
+        assertEquals("19ABCDE1234F1Z5", result.get(0).getGstin());
         verify(repository).findAllWithOrderDetailsByOrder_IdIn(eq(List.of(1L, 2L)));
     }
 

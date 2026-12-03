@@ -603,6 +603,7 @@ public class RestaurantPaymentService {
         receipt.put("restaurantAddress", restaurant.getAddress());
         receipt.put("restaurantPhone", restaurant.getPhone());
         receipt.put("restaurantEmail", restaurant.getEmail());
+        receipt.put("restaurantGstin", restaurant.getGstin());
         receipt.put("customerName", latestOrder.getCustomerName());
         receipt.put("customerMobile", latestOrder.getCustomerMobile());
         receipt.put("orderNumbers", orderNumbers);

@@ -46,6 +46,7 @@ public class RestaurantController {
         restaurant.setAddress(request.getAddress());
         restaurant.setPhone(request.getPhone());
         restaurant.setEmail(request.getEmail());
+        restaurant.setGstin(request.getGstin());
         restaurant.setGoogleMapsUrl(request.getGoogleMapsUrl());
 
         Restaurant saved = restaurantService.createRestaurant(ownerId, restaurant);
@@ -144,6 +145,7 @@ public class RestaurantController {
         response.put("address", restaurant.getAddress());
         response.put("phone", restaurant.getPhone());
         response.put("email", restaurant.getEmail());
+        response.put("gstin", restaurant.getGstin());
         response.put("googleMapsUrl", restaurant.getGoogleMapsUrl());
         response.put("openingHours", restaurant.getOpeningHours());
         response.put("active", restaurant.isActive());

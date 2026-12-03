@@ -56,6 +56,9 @@ public class RestaurantService {
         restaurant.setAddress(request.getAddress());
         restaurant.setPhone(request.getPhone());
         restaurant.setEmail(request.getEmail());
+        if (request.isGstinProvided()) {
+            restaurant.setGstin(request.getGstin());
+        }
         restaurant.setGoogleMapsUrl(normalizeGoogleMapsUrl(request.getGoogleMapsUrl()));
         if (request.getOpeningHours() != null) {
             restaurant.setOpeningHours(request.getOpeningHours().trim());

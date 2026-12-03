@@ -35,6 +35,9 @@ public class Restaurant {
     @Column(length = 100)
     private String email;
 
+    @Column(length = 15)
+    private String gstin;
+
     @Column(name = "google_maps_url", length = 2048)
     private String googleMapsUrl;
 
