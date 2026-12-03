@@ -18,6 +18,7 @@ import com.texos.texos_backend.dto.LoyaltyTransactionOverview;
 import com.texos.texos_backend.dto.LoyaltyTransactionSummary;
 import com.texos.texos_backend.entity.Customer;
 import com.texos.texos_backend.entity.LoyaltyAccount;
+import com.texos.texos_backend.entity.LoyaltyProgram;
 import com.texos.texos_backend.entity.Owner;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.RestaurantTable;
@@ -37,6 +38,7 @@ import com.texos.texos_backend.repository.RestaurantRepository;
 import com.texos.texos_backend.repository.RestaurantTableRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -171,9 +173,14 @@ class LoyaltyServicePerformanceTest {
         account.setLifetimeEarnedPoints(50L);
         account.setLifetimeRedeemedPoints(20L);
         account.setPointsDebt(0L);
+        LoyaltyProgram program = new LoyaltyProgram();
+        program.setEnabled(true);
+        program.setMinimumOrderAmount(new BigDecimal("250.00"));
+        program.setPointsPer100(15);
         LocalDateTime createdAt = LocalDateTime.of(2026, 1, 2, 10, 0);
 
         when(tables.findByQrTokenAndActiveTrue("qr-token")).thenReturn(Optional.of(table));
+        when(programs.findByRestaurant_Id(RESTAURANT_ID)).thenReturn(Optional.of(program));
         when(sessions.getActiveSession(request, RESTAURANT_ID))
                 .thenReturn(new CustomerSession(55L, RESTAURANT_ID));
         when(customers.findByIdAndRestaurant_Id(55L, RESTAURANT_ID))
@@ -195,6 +202,8 @@ class LoyaltyServicePerformanceTest {
         assertEquals(2, ((List<?>) result.get("transactions")).size());
         assertTrue((Boolean) result.get("transactionsHasMore"));
         assertEquals(30L, result.get("availablePoints"));
+        assertEquals(new BigDecimal("250.00"), result.get("minimumOrderAmount"));
+        assertEquals(15, result.get("pointsPer100"));
         verify(pointLots).lockExpiredLots(eq(99L), any(LocalDateTime.class));
         verify(transactions).findCustomerSummariesBetween(
                 eq(RESTAURANT_ID), eq(55L), any(LocalDateTime.class), any(LocalDateTime.class),

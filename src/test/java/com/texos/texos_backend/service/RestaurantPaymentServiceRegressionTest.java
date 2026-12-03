@@ -209,10 +209,24 @@ class RestaurantPaymentServiceRegressionTest {
                     return transaction;
                 });
         when(receiptRepository.findByPaymentTransaction_Id(31L)).thenReturn(Optional.empty());
-                Bill canonicalBill = new Bill();
-                canonicalBill.setBillNumber("INV/12");
-                when(billRepository.findByOrderSessionKeyAndSupersededByBillIdIsNull("sitting-1"))
-                        .thenReturn(Optional.of(canonicalBill));
+        Bill canonicalBill = new Bill();
+        canonicalBill.setId(101L);
+        canonicalBill.setBillNumber("INV/12");
+        canonicalBill.setSubtotal(new BigDecimal("35.00"));
+        canonicalBill.setTaxAmount(new BigDecimal("3.50"));
+        canonicalBill.setServiceChargeAmount(new BigDecimal("1.75"));
+        Bill duplicateByNumber = new Bill();
+        duplicateByNumber.setId(102L);
+        duplicateByNumber.setBillNumber("INV/12");
+        duplicateByNumber.setSubtotal(new BigDecimal("999.00"));
+        Bill duplicateById = new Bill();
+        duplicateById.setId(101L);
+        duplicateById.setBillNumber("INV/OTHER");
+        duplicateById.setSubtotal(new BigDecimal("999.00"));
+        when(billRepository.findAllCanonicalBillsForOrderIds(List.of(12L, 13L)))
+                .thenReturn(List.of(canonicalBill, duplicateByNumber, duplicateById));
+        when(billRepository.findByOrderSessionKeyAndSupersededByBillIdIsNull("sitting-1"))
+                .thenReturn(Optional.of(canonicalBill));
         LoyaltyRedemption redemption = new LoyaltyRedemption();
         redemption.setPointsUsed(50);
         redemption.setDiscountValue(new BigDecimal("25.00"));
@@ -230,6 +244,9 @@ class RestaurantPaymentServiceRegressionTest {
         assertTrue(receiptJson.contains("Z\""));
         assertTrue(receiptJson.contains("\"rewardPointsUsed\":50"));
         assertTrue(receiptJson.contains("\"rewardDiscountAmount\":25.00"));
+        assertTrue(receiptJson.contains("\"subtotal\":35.00"));
+        assertTrue(receiptJson.contains("\"taxAmount\":3.50"));
+        assertTrue(receiptJson.contains("\"serviceChargeAmount\":1.75"));
         assertTrue(receiptJson.contains("\"billNumbers\":[\"INV/12\"]"));
         assertTrue(receiptJson.contains("\"orderNumbers\":[\"TX-#104\",\"TX-#105\"]"));
         assertEquals(31L, result.get("transactionId"));

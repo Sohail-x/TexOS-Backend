@@ -566,6 +566,28 @@ public class RestaurantPaymentService {
         List<Long> orderIds = transaction.getOrders().stream()
                 .map(RestaurantOrder::getId)
                 .toList();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal taxAmount = BigDecimal.ZERO;
+        BigDecimal serviceChargeAmount = BigDecimal.ZERO;
+        Set<Long> includedBillIds = new LinkedHashSet<>();
+        Set<String> includedBillNumbers = new LinkedHashSet<>();
+        for (Bill bill : billRepository.findAllCanonicalBillsForOrderIds(orderIds)) {
+            String billNumber = bill.getBillNumber();
+            if ((bill.getId() != null && includedBillIds.contains(bill.getId()))
+                    || (billNumber != null && !billNumber.isBlank()
+                            && includedBillNumbers.contains(billNumber))) {
+                continue;
+            }
+            if (bill.getId() != null) {
+                includedBillIds.add(bill.getId());
+            }
+            if (billNumber != null && !billNumber.isBlank()) {
+                includedBillNumbers.add(billNumber);
+            }
+            subtotal = subtotal.add(zeroIfNull(bill.getSubtotal()));
+            taxAmount = taxAmount.add(zeroIfNull(bill.getTaxAmount()));
+            serviceChargeAmount = serviceChargeAmount.add(zeroIfNull(bill.getServiceChargeAmount()));
+        }
         List<LoyaltyRedemption> redemptions = loyaltyRedemptionRepository
                 .findAllByOrder_IdIn(orderIds);
         int rewardPointsUsed = redemptions.stream()
@@ -587,6 +609,9 @@ public class RestaurantPaymentService {
         receipt.put("billNumbers", billNumbers);
         receipt.put("tableNumber", transaction.getTable().getTableNumber());
         receipt.put("items", items);
+        receipt.put("subtotal", subtotal);
+        receipt.put("taxAmount", taxAmount);
+        receipt.put("serviceChargeAmount", serviceChargeAmount);
         receipt.put("totalAmount", transaction.getAmount());
         receipt.put("rewardPointsUsed", rewardPointsUsed);
         receipt.put("rewardDiscountAmount", rewardDiscountAmount);
@@ -597,6 +622,10 @@ public class RestaurantPaymentService {
                 : transaction.getPaidAt().toInstant(ZoneOffset.UTC).toString());
         receipt.put("paymentStatus", "VERIFIED");
         return receipt;
+    }
+
+    private BigDecimal zeroIfNull(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     @Transactional

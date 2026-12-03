@@ -85,7 +85,7 @@ public class LoyaltyService {
   Restaurant r=table(qr).getRestaurant(); Map<String,Object> out=new LinkedHashMap<>();
   LoyaltyProgram p=programs.findByRestaurant_Id(r.getId()).orElse(null);
   out.put("enabled",p!=null&&p.isEnabled());out.put("restaurantName",r.getRestaurantName());
-  if(p!=null){out.put("conversionPoints",p.getConversionPoints());out.put("conversionInr",p.getConversionInr());}
+  if(p!=null){out.put("conversionPoints",p.getConversionPoints());out.put("conversionInr",p.getConversionInr());out.put("minimumOrderAmount",p.getMinimumOrderAmount());out.put("pointsPer100",p.getPointsPer100());}
   if(p!=null){out.put("minimumRedemptionPoints",p.getMinimumRedemptionPoints());}
   CustomerSession cs=sessions.getActiveSession(req,r.getId()); out.put("authenticated",cs!=null);
   if(cs!=null){Customer c=customers.findByIdAndRestaurant_Id(cs.getCustomerId(),r.getId()).orElseThrow(()->new ResourceNotFoundException("Customer not found"));
