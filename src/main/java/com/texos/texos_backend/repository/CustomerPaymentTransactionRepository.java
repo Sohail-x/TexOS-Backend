@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -44,6 +45,51 @@ public interface CustomerPaymentTransactionRepository extends JpaRepository<Cust
             Long restaurantId, Long customerId);
 
     List<CustomerPaymentTransaction> findAllByRestaurant_IdOrderByCreatedAtDesc(Long restaurantId);
+
+    @Query("""
+            select payment.id
+            from CustomerPaymentTransaction payment
+            where payment.restaurant.id = :restaurantId
+              and payment.customer.id = :customerId
+            order by payment.createdAt desc, payment.id desc
+            """)
+    List<Long> findCustomerPaymentIds(
+            @Param("restaurantId") Long restaurantId,
+            @Param("customerId") Long customerId,
+            Pageable pageable);
+
+    @Query("""
+            select payment.id
+            from CustomerPaymentTransaction payment
+            where payment.restaurant.id = :restaurantId
+            order by payment.createdAt desc, payment.id desc
+            """)
+    List<Long> findOwnerPaymentIds(
+            @Param("restaurantId") Long restaurantId, Pageable pageable);
+
+    @Query("""
+            select payment.id
+            from CustomerPaymentTransaction payment
+            join payment.orders order
+            where order.id in :orderIds
+              and payment.restaurant.id = :restaurantId
+            group by payment.id, payment.createdAt
+            order by payment.createdAt desc, payment.id desc
+            """)
+    List<Long> findGuestPaymentIds(
+            @Param("orderIds") Collection<Long> orderIds,
+            @Param("restaurantId") Long restaurantId,
+            Pageable pageable);
+
+    @Query("""
+            select distinct payment
+            from CustomerPaymentTransaction payment
+            left join fetch payment.orders
+            left join fetch payment.table
+            where payment.id in :paymentIds
+            """)
+    List<CustomerPaymentTransaction> findAllWithOrdersAndTableByIdIn(
+            @Param("paymentIds") Collection<Long> paymentIds);
 
     Optional<CustomerPaymentTransaction> findFirstByOrders_IdAndRestaurant_IdOrderByCreatedAtDesc(
             Long orderId, Long restaurantId);

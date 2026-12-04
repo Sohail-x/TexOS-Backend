@@ -9,6 +9,7 @@ import com.texos.texos_backend.entity.LoyaltyAccount;
 import com.texos.texos_backend.entity.Owner;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.RestaurantOrder;
+import com.texos.texos_backend.exception.InvalidRequestException;
 import com.texos.texos_backend.repository.BillRepository;
 import com.texos.texos_backend.repository.CustomerRepository;
 import com.texos.texos_backend.repository.LoyaltyAccountRepository;
@@ -17,6 +18,11 @@ import com.texos.texos_backend.repository.RestaurantOrderRepository;
 import com.texos.texos_backend.repository.RestaurantRepository;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.BufferedWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -36,10 +43,15 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminComplianceService {
+    private static final int COMPLIANCE_PAGE_SIZE = 100;
+    private static final int MAX_COMPLIANCE_MATCHES_PER_TYPE = 1_000;
 
     private static final String[] CSV_HEADERS = {
             "recordType", "id", "status", "name", "email", "phone", "restaurantName",
@@ -100,29 +112,43 @@ public class AdminComplianceService {
         boolean hasOwnerCriteria = ownerName != null || ownerEmail != null || ownerPhone != null;
 
         if (hasOwnerCriteria) {
-            addAll(owners, ownerRepository.findForComplianceSearch(ownerName, ownerEmail, ownerPhone),
-                    Owner::getId);
+            addAll(owners, collectBoundedPages(
+                    pageable -> ownerRepository.findForComplianceSearch(
+                            ownerName, ownerEmail, ownerPhone, pageable),
+                    "owners"), Owner::getId);
         }
         if (restaurantName != null) {
             addAll(restaurants,
-                    restaurantRepository.findAllByRestaurantNameContainingIgnoreCase(restaurantName),
+                    collectBoundedPages(
+                            pageable -> restaurantRepository
+                                    .findAllByRestaurantNameContainingIgnoreCaseOrderByIdAsc(
+                                            restaurantName, pageable),
+                            "restaurants"),
                     Restaurant::getId);
         }
         if (hasCustomerCriteria) {
             addAll(customers,
-                    customerRepository.findForComplianceSearch(
-                            customerName, customerEmail, customerPhone),
+                    collectBoundedPages(
+                            pageable -> customerRepository.findForComplianceSearch(
+                                    customerName, customerEmail, customerPhone, pageable),
+                            "customers"),
                     Customer::getId);
             addAll(orders,
-                    restaurantOrderRepository.findComplianceOrdersByCustomerDetails(
-                            customerName, customerEmail, customerPhone),
+                    collectBoundedPages(
+                            pageable -> restaurantOrderRepository
+                                    .findComplianceOrdersByCustomerDetails(
+                                            customerName, customerEmail, customerPhone, pageable),
+                            "orders"),
                     RestaurantOrder::getId);
         }
 
         Set<Long> restaurantWideIds = new java.util.LinkedHashSet<>();
         if (!owners.isEmpty()) {
             List<Restaurant> ownedRestaurants =
-                    restaurantRepository.findAllByOwner_IdIn(owners.keySet());
+                    collectBoundedPages(
+                            pageable -> restaurantRepository.findAllByOwner_IdInOrderByIdAsc(
+                                    owners.keySet(), pageable),
+                            "restaurants");
             addAll(restaurants, ownedRestaurants, Restaurant::getId);
             ownedRestaurants.stream().map(Restaurant::getId).forEach(restaurantWideIds::add);
         }
@@ -130,16 +156,25 @@ public class AdminComplianceService {
 
         if (!restaurantWideIds.isEmpty()) {
             addAll(customers,
-                    customerRepository.findAllByRestaurant_IdIn(restaurantWideIds),
+                    collectBoundedPages(
+                            pageable -> customerRepository.findAllByRestaurant_IdInOrderByIdAsc(
+                                    restaurantWideIds, pageable),
+                            "customers"),
                     Customer::getId);
             addAll(orders,
-                    restaurantOrderRepository.findComplianceOrdersByRestaurantIds(restaurantWideIds),
+                    collectBoundedPages(
+                            pageable -> restaurantOrderRepository
+                                    .findComplianceOrdersByRestaurantIds(restaurantWideIds, pageable),
+                            "orders"),
                     RestaurantOrder::getId);
         }
         if (hasCustomerCriteria && !customers.isEmpty()) {
             addAll(orders,
-                    restaurantOrderRepository.findAllByCustomer_IdInOrderByCreatedAtDesc(
-                            customers.keySet()),
+                    collectBoundedPages(
+                            pageable -> restaurantOrderRepository
+                                    .findAllByCustomer_IdInOrderByCreatedAtDesc(
+                                            customers.keySet(), pageable),
+                            "orders"),
                     RestaurantOrder::getId);
         }
 
@@ -184,7 +219,10 @@ public class AdminComplianceService {
                 .collect(Collectors.toMap(RestaurantOrder::getId, Function.identity()));
         List<Bill> bills = orders.isEmpty()
                 ? List.of()
-                : billRepository.findAllCanonicalBillsForOrderIds(orders.keySet());
+                : collectBoundedPages(
+                        pageable -> billRepository.findCanonicalBillsPageForOrderIds(
+                                orders.keySet(), pageable),
+                        "bills");
         List<AdminComplianceReport.BillRecord> billRecords = bills.stream()
                 .sorted(Comparator.comparing(Bill::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -267,13 +305,14 @@ public class AdminComplianceService {
         return toPdf(report);
     }
 
-    static long daysRemaining(Instant deletedAt, Instant now, long retentionDays) {
-        long daysSinceDeleted = Duration.between(deletedAt, now).toDays();
-        return Math.max(0, retentionDays - daysSinceDeleted);
+    public void writeCsv(AdminComplianceReport report, OutputStream output) throws IOException {
+        writeCsvContent(report, output);
     }
 
-    static byte[] toCsv(AdminComplianceReport report) {
-        StringBuilder csv = new StringBuilder("\uFEFF");
+    private static void writeCsvContent(
+            AdminComplianceReport report, OutputStream output) throws IOException {
+        Writer csv = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
+        csv.write('\uFEFF');
         appendCsvRow(csv, List.of("TexOS Compliance Data Export"));
         appendCsvRow(csv, List.of("Generated At", report.generatedAt().toString()));
         appendCsvRow(csv, List.of(CSV_HEADERS));
@@ -325,7 +364,25 @@ public class AdminComplianceService {
                     bill.taxAmount(), bill.serviceChargeAmount(), bill.rewardDiscountAmount(),
                     bill.totalAmount(), null, null, null, null, null, bill.billNumber(), null));
         }
-        return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        csv.flush();
+    }
+
+    public void writePdf(AdminComplianceReport report, OutputStream output) throws IOException {
+        writePdfDocument(report, output);
+    }
+
+    static long daysRemaining(Instant deletedAt, Instant now, long retentionDays) {
+        long daysSinceDeleted = Duration.between(deletedAt, now).toDays();
+        return Math.max(0, retentionDays - daysSinceDeleted);
+    }
+
+    static byte[] toCsv(AdminComplianceReport report) {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            writeCsvContent(report, output);
+            return output.toByteArray();
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not generate compliance CSV.", exception);
+        }
     }
 
     private Map<Long, List<AdminComplianceReport.LoyaltyAccountRecord>> loadLoyaltyAccounts(
@@ -333,7 +390,10 @@ public class AdminComplianceService {
         if (customerIds.isEmpty()) {
             return Map.of();
         }
-        return loyaltyAccountRepository.findAllByCustomer_IdIn(customerIds).stream()
+        return collectBoundedPages(
+                        pageable -> loyaltyAccountRepository
+                                .findAllByCustomer_IdInOrderByIdAsc(customerIds, pageable),
+                        "loyalty accounts").stream()
                 .collect(Collectors.groupingBy(
                         account -> account.getCustomer().getId(),
                         LinkedHashMap::new,
@@ -415,10 +475,39 @@ public class AdminComplianceService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    private <T> List<T> collectBoundedPages(
+            Function<Pageable, Slice<T>> pageQuery, String recordType) {
+        List<T> records = new ArrayList<>();
+        int pageNumber = 0;
+        while (true) {
+            Slice<T> page = pageQuery.apply(
+                    PageRequest.of(pageNumber++, COMPLIANCE_PAGE_SIZE));
+            if (records.size() + page.getNumberOfElements()
+                    > MAX_COMPLIANCE_MATCHES_PER_TYPE) {
+                throw new InvalidRequestException(
+                        "Compliance search matches more than "
+                                + MAX_COMPLIANCE_MATCHES_PER_TYPE + " " + recordType
+                                + "; narrow the search criteria.");
+            }
+            records.addAll(page.getContent());
+            if (!page.hasNext()) {
+                return records;
+            }
+        }
+    }
+
     private static <T> void addAll(
             Map<Long, T> destination, Collection<T> rows, Function<T, Long> idFunction) {
         for (T row : rows) {
-            destination.putIfAbsent(idFunction.apply(row), row);
+            Long id = idFunction.apply(row);
+            if (!destination.containsKey(id)
+                    && destination.size() >= MAX_COMPLIANCE_MATCHES_PER_TYPE) {
+                throw new InvalidRequestException(
+                        "Compliance search matches more than "
+                                + MAX_COMPLIANCE_MATCHES_PER_TYPE
+                                + " records of one type; narrow the search criteria.");
+            }
+            destination.putIfAbsent(id, row);
         }
     }
 
@@ -433,14 +522,14 @@ public class AdminComplianceService {
         return row.subList(0, CSV_HEADERS.length);
     }
 
-    private static void appendCsvRow(StringBuilder csv, List<?> values) {
+    private static void appendCsvRow(Writer csv, List<?> values) throws IOException {
         for (int index = 0; index < values.size(); index++) {
             if (index > 0) {
-                csv.append(',');
+                csv.write(',');
             }
-            csv.append(csvEscape(values.get(index) == null ? "" : values.get(index).toString()));
+            csv.write(csvEscape(values.get(index) == null ? "" : values.get(index).toString()));
         }
-        csv.append("\r\n");
+        csv.write("\r\n");
     }
 
     static String csvEscape(String value) {
@@ -457,8 +546,17 @@ public class AdminComplianceService {
     }
 
     private static byte[] toPdf(AdminComplianceReport report) {
-        try (PDDocument document = new PDDocument();
-                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            writePdfDocument(report, output);
+            return output.toByteArray();
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not generate compliance PDF.", exception);
+        }
+    }
+
+    private static void writePdfDocument(AdminComplianceReport report, OutputStream output)
+            throws IOException {
+        try (PDDocument document = new PDDocument()) {
             try (CompliancePdfWriter writer = new CompliancePdfWriter(document)) {
                 writer.heading("TexOS Compliance Data Export");
                 writer.line("Generated at: " + report.generatedAt());
@@ -475,8 +573,7 @@ public class AdminComplianceService {
                                 + " | " + row.retentionStatus()
                                 + " | Created: " + row.createdAt()
                                 + " | Deleted: " + row.deletedAt()
-                                + " | Anonymized: " + row.anonymizedAt())
-                        .toList());
+                                + " | Anonymized: " + row.anonymizedAt()));
                 writePdfSection(writer, "Restaurants", report.restaurants().stream()
                         .map(row -> "Restaurant #" + row.restaurantId() + " | " + row.name()
                                 + " | Owner: " + row.ownerName() + " (#" + row.ownerId() + ")"
@@ -484,8 +581,7 @@ public class AdminComplianceService {
                                 + " | Address: " + row.address()
                                 + " | " + row.retentionStatus()
                                 + " | Created: " + row.createdAt()
-                                + " | Deleted: " + row.deletedAt())
-                        .toList());
+                                + " | Deleted: " + row.deletedAt()));
                 writePdfSection(writer, "Customers", report.customers().stream()
                         .map(row -> "Customer #" + row.customerId() + " | " + row.name()
                                 + " | " + row.email() + " | " + row.phone()
@@ -501,8 +597,7 @@ public class AdminComplianceService {
                                                 + " earned=" + account.lifetimeEarnedPoints()
                                                 + " redeemed=" + account.lifetimeRedeemedPoints()
                                                 + " debt=" + account.pointsDebt())
-                                        .collect(Collectors.joining("; ")))
-                        .toList());
+                                        .collect(Collectors.joining("; "))));
                 writePdfSection(writer, "Orders", report.orders().stream()
                         .map(row -> "Order #" + row.orderId() + " | " + row.orderNumber()
                                 + " | " + row.restaurantName() + " (#" + row.restaurantId() + ")"
@@ -510,8 +605,7 @@ public class AdminComplianceService {
                                 + ") | " + row.customerEmail() + " | " + row.customerPhone()
                                 + " | " + row.orderStatus() + " | " + row.approvalStatus()
                                 + " | " + row.paymentStatus() + " | Amount: " + row.totalAmount()
-                                + " | Created: " + row.createdAt())
-                        .toList());
+                                + " | Created: " + row.createdAt()));
                 writePdfSection(writer, "Bills", report.bills().stream()
                         .map(row -> "Bill #" + row.billId() + " | " + row.billNumber()
                                 + " | Order: " + row.orderNumber() + " (#" + row.orderId() + ")"
@@ -520,25 +614,24 @@ public class AdminComplianceService {
                                 + " | Tax: " + row.taxAmount()
                                 + " | Service charge: " + row.serviceChargeAmount()
                                 + " | Total: " + row.totalAmount()
-                                + " | Created: " + row.createdAt())
-                        .toList());
+                                + " | Created: " + row.createdAt()));
             }
             document.save(output);
-            return output.toByteArray();
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not generate compliance PDF.", exception);
         }
     }
 
-    private static void writePdfSection(CompliancePdfWriter writer, String title, List<String> rows)
-            throws IOException {
+    private static void writePdfSection(
+            CompliancePdfWriter writer, String title, Stream<String> rows) throws IOException {
         writer.heading(title);
-        if (rows.isEmpty()) {
-            writer.line("No matching records.");
-            return;
-        }
-        for (String row : rows) {
-            writer.line(row);
+        try (rows) {
+            var iterator = rows.iterator();
+            if (!iterator.hasNext()) {
+                writer.line("No matching records.");
+                return;
+            }
+            do {
+                writer.line(iterator.next());
+            } while (iterator.hasNext());
         }
     }
 

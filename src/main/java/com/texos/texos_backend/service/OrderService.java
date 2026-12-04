@@ -279,7 +279,7 @@ order.setPaymentStatus(PaymentStatus.PENDING);
                         servletRequest, restaurantId);
         if (customerSession != null) {
             orderRepository
-                    .findAllByCustomer_IdAndRestaurant_IdOrderByCreatedAtDesc(
+                    .findTop50ByCustomer_IdAndRestaurant_IdOrderByCreatedAtDesc(
                             customerSession.getCustomerId(), restaurantId)
                     .forEach(order -> accessibleOrders.put(
                             order.getOrderNumber(), order));
@@ -333,14 +333,6 @@ order.setPaymentStatus(PaymentStatus.PENDING);
     }
 
     @Transactional(readOnly = true)
-    public List<OrderResponse> getOrdersForOwner(Long restaurantId) {
-        List<RestaurantOrder> orders = orderRepository.findAllOwnerOrdersWithDetails(
-                restaurantId,
-                List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED));
-        return mapOwnerOrdersWithBills(restaurantId, orders);
-    }
-
-    @Transactional(readOnly = true)
     public List<OrderResponse> getOrdersForOwner(Long restaurantId, int page, int size) {
         return getOrdersForOwner(restaurantId, page, size, null, null);
     }
@@ -356,7 +348,7 @@ order.setPaymentStatus(PaymentStatus.PENDING);
             return List.of();
         }
         int safePage = Math.max(0, page);
-        int safeSize = Math.min(Math.max(1, size), 200);
+        int safeSize = Math.min(Math.max(1, size), 100);
         Pageable pageable = PageRequest.of(safePage, safeSize);
         List<OrderApprovalStatus> excludedStatuses =
                 List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED);

@@ -37,19 +37,13 @@ public class OwnerOrderController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to
     ) {
-        if (page != null || size != null || from != null || to != null) {
-            return ResponseEntity.ok(
-                    orderService.getOrdersForOwner(
-                            restaurantId,
-                            page == null ? 0 : page,
-                            size == null ? 100 : size,
-                            from,
-                            to
-                    )
-            );
-        }
         return ResponseEntity.ok(
-                orderService.getOrdersForOwner(restaurantId)
+                orderService.getOrdersForOwner(
+                        restaurantId,
+                        page == null ? 0 : page,
+                        size == null ? 20 : Math.min(size, 100),
+                        from,
+                        to)
         );
     }
 

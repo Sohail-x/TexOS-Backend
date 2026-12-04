@@ -28,6 +28,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
 
 class AdminComplianceServiceTest {
 
@@ -61,21 +65,32 @@ class AdminComplianceServiceTest {
         Bill bill = bill(5L, order);
         LoyaltyAccount account = loyaltyAccount(6L, restaurant, customer);
 
-        when(ownerRepository.findForComplianceSearch("Owner", null, null))
-                .thenReturn(List.of(owner));
-        when(restaurantRepository.findAllByOwner_IdIn(
-                org.mockito.ArgumentMatchers.anyCollection()))
-                .thenReturn(List.of(restaurant));
-        when(customerRepository.findAllByRestaurant_IdIn(List.of(2L)))
-                .thenReturn(List.of(customer));
+        when(ownerRepository.findForComplianceSearch(
+                org.mockito.ArgumentMatchers.eq("Owner"),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of(owner)));
+        when(restaurantRepository.findAllByOwner_IdInOrderByIdAsc(
+                org.mockito.ArgumentMatchers.anyCollection(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of(restaurant)));
+        when(customerRepository.findAllByRestaurant_IdInOrderByIdAsc(
+                org.mockito.ArgumentMatchers.anyCollection(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of(customer)));
         when(restaurantOrderRepository.findComplianceOrdersByRestaurantIds(
-                org.mockito.ArgumentMatchers.anyCollection()))
-                .thenReturn(List.of(order));
-        when(loyaltyAccountRepository.findAllByCustomer_IdIn(
-                org.mockito.ArgumentMatchers.anyCollection()))
-                .thenReturn(List.of(account));
-        when(billRepository.findAllCanonicalBillsForOrderIds(
-                org.mockito.ArgumentMatchers.anyCollection())).thenReturn(List.of(bill));
+                org.mockito.ArgumentMatchers.anyCollection(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of(order)));
+        when(loyaltyAccountRepository.findAllByCustomer_IdInOrderByIdAsc(
+                org.mockito.ArgumentMatchers.anyCollection(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of(account)));
+        when(billRepository.findCanonicalBillsPageForOrderIds(
+                org.mockito.ArgumentMatchers.anyCollection(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of(bill)));
 
         AdminComplianceReport result = service.search(new AdminComplianceSearchRequest(
                 null, null, null, "Owner", null, null, null));
@@ -135,6 +150,19 @@ class AdminComplianceServiceTest {
 
     @Test
     void exportsAReadablePdfDocument() throws Exception {
+        when(customerRepository.findForComplianceSearch(
+                org.mockito.ArgumentMatchers.eq("No matching customer"),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of()));
+        when(restaurantOrderRepository.findComplianceOrdersByCustomerDetails(
+                org.mockito.ArgumentMatchers.eq("No matching customer"),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.any(Pageable.class)))
+                .thenReturn(slice(List.of()));
+
         byte[] pdf = service.exportPdf(new AdminComplianceSearchRequest(
                 "No matching customer", null, null, null, null, null, null));
 
@@ -142,6 +170,10 @@ class AdminComplianceServiceTest {
         assertTrue(new String(pdf, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)
                 .startsWith("%PDF-"));
         assertFalse(pdf.length == 0);
+    }
+
+    private static <T> Slice<T> slice(List<T> content) {
+        return new SliceImpl<>(content, PageRequest.of(0, 100), false);
     }
 
     private static Owner owner(Long id) {

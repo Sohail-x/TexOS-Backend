@@ -5,6 +5,8 @@ import com.texos.texos_backend.dto.AdminComplianceSearchRequest;
 import com.texos.texos_backend.dto.AdminDeletionRequestsResponse;
 import com.texos.texos_backend.service.ComplianceExportAuditService;
 import com.texos.texos_backend.service.AdminComplianceService;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.ToIntFunction;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
@@ -59,43 +62,35 @@ public class AdminComplianceController {
     }
 
     @PostMapping("/export/csv")
-    public ResponseEntity<byte[]> exportCsv(
+    public ResponseEntity<StreamingResponseBody> exportCsv(
             @RequestBody(required = false) AdminComplianceSearchRequest request,
             Authentication authentication,
             HttpServletRequest httpRequest) {
-        ExportResult result = audited(
+        return export(
                 authentication,
                 httpRequest,
                 "EXPORT_CSV",
                 criteriaSummary(request),
-                () -> {
-                    AdminComplianceReport report = service.search(request);
-                    return new ExportResult(
-                            service.exportCsv(report),
-                            report.summary().totalMatchedRecords());
-                },
-                ExportResult::matchedCount);
-        return export(CSV_UTF8, CSV_FILENAME, result.bytes());
+                request,
+                CSV_UTF8,
+                CSV_FILENAME,
+                service::writeCsv);
     }
 
     @PostMapping("/export/pdf")
-    public ResponseEntity<byte[]> exportPdf(
+    public ResponseEntity<StreamingResponseBody> exportPdf(
             @RequestBody(required = false) AdminComplianceSearchRequest request,
             Authentication authentication,
             HttpServletRequest httpRequest) {
-        ExportResult result = audited(
+        return export(
                 authentication,
                 httpRequest,
                 "EXPORT_PDF",
                 criteriaSummary(request),
-                () -> {
-                    AdminComplianceReport report = service.search(request);
-                    return new ExportResult(
-                            service.exportPdf(report),
-                            report.summary().totalMatchedRecords());
-                },
-                ExportResult::matchedCount);
-        return export(MediaType.APPLICATION_PDF, PDF_FILENAME, result.bytes());
+                request,
+                MediaType.APPLICATION_PDF,
+                PDF_FILENAME,
+                service::writePdf);
     }
 
     @GetMapping("/deletion-requests")
@@ -163,16 +158,65 @@ public class AdminComplianceController {
         }
     }
 
-    private ResponseEntity<byte[]> export(MediaType mediaType, String filename, byte[] bytes) {
+    private ResponseEntity<StreamingResponseBody> export(
+            Authentication authentication,
+            HttpServletRequest requestContext,
+            String actionType,
+            String criteria,
+            AdminComplianceSearchRequest request,
+            MediaType mediaType,
+            String filename,
+            ExportWriter writer) {
+        String adminUsername = authentication.getName();
+        String clientIp = requestContext.getRemoteAddr();
+        AdminComplianceReport report;
+        try {
+            report = service.search(request);
+        } catch (RuntimeException requestFailure) {
+            recordFailedExport(adminUsername, actionType, criteria, clientIp, requestFailure);
+            throw requestFailure;
+        }
+
+        StreamingResponseBody body = output -> {
+            try {
+                writer.write(report, output);
+            } catch (IOException | RuntimeException exportFailure) {
+                recordFailedExport(
+                        adminUsername, actionType, criteria, clientIp, exportFailure);
+                throw exportFailure;
+            }
+            auditService.record(
+                    adminUsername,
+                    actionType,
+                    criteria,
+                    report.summary().totalMatchedRecords(),
+                    clientIp);
+        };
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(filename).build().toString())
                 .contentType(mediaType)
-                .body(bytes);
+                .body(body);
     }
 
-    private record ExportResult(byte[] bytes, int matchedCount) {
+    private void recordFailedExport(
+            String adminUsername,
+            String actionType,
+            String criteria,
+            String clientIp,
+            Exception failure) {
+        try {
+            auditService.record(adminUsername, actionType, criteria, 0, clientIp);
+        } catch (RuntimeException auditFailure) {
+            auditFailure.addSuppressed(failure);
+            throw auditFailure;
+        }
+    }
+
+    @FunctionalInterface
+    private interface ExportWriter {
+        void write(AdminComplianceReport report, OutputStream output) throws IOException;
     }
 }

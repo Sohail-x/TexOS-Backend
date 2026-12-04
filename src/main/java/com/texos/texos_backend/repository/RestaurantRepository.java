@@ -1,6 +1,8 @@
 package com.texos.texos_backend.repository;
 
 import com.texos.texos_backend.entity.Restaurant;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -30,7 +32,12 @@ public interface RestaurantRepository extends JpaRepository<Restaurant, Long> {
     List<Restaurant> findAllByOwner_IdIn(Collection<Long> ownerIds);
 
     @EntityGraph(attributePaths = "owner")
-    List<Restaurant> findAllByRestaurantNameContainingIgnoreCase(String restaurantName);
+    Slice<Restaurant> findAllByOwner_IdInOrderByIdAsc(
+            Collection<Long> ownerIds, Pageable pageable);
+
+    @EntityGraph(attributePaths = "owner")
+    Slice<Restaurant> findAllByRestaurantNameContainingIgnoreCaseOrderByIdAsc(
+            String restaurantName, Pageable pageable);
 
     List<Restaurant> findAllByOwnerIdAndActiveTrue(Long ownerId);
 

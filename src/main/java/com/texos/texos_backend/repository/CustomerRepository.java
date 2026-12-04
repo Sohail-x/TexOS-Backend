@@ -13,6 +13,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +45,8 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
     List<Customer> findAllByRestaurant_IdOrderByCreatedAtDesc(Long restaurantId);
 
     @EntityGraph(attributePaths = "restaurant")
-    List<Customer> findAllByRestaurant_IdIn(Collection<Long> restaurantIds);
+    Slice<Customer> findAllByRestaurant_IdInOrderByIdAsc(
+            Collection<Long> restaurantIds, Pageable pageable);
 
     @EntityGraph(attributePaths = "restaurant")
     List<Customer> findAllByDeletedAtIsNotNullOrderByDeletedAtDesc();
@@ -57,10 +60,11 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
               and (:phone is null or coalesce(customer.mobileNumber, '') like concat('%', :phone, '%'))
             order by customer.id
             """)
-    List<Customer> findForComplianceSearch(
+    Slice<Customer> findForComplianceSearch(
             @Param("name") String name,
             @Param("email") String email,
-            @Param("phone") String phone);
+            @Param("phone") String phone,
+            Pageable pageable);
 
     @Query("""
             select customer

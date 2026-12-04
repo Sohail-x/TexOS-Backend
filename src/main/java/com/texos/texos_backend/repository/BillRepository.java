@@ -2,6 +2,8 @@ package com.texos.texos_backend.repository;
 
 import com.texos.texos_backend.entity.Bill;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -37,6 +39,22 @@ public interface BillRepository extends JpaRepository<Bill, Long> {
             """)
     List<Bill> findAllCanonicalBillsForOrderIds(
             @Param("orderIds") Collection<Long> orderIds);
+
+    @Query("""
+            select distinct bill
+            from Bill bill
+            where bill.supersededByBillId is null
+              and (bill.order.id in :orderIds
+                   or bill.orderSessionKey in (
+                       select restaurantOrder.orderSessionKey
+                       from RestaurantOrder restaurantOrder
+                       where restaurantOrder.id in :orderIds
+                   ))
+            order by bill.id
+            """)
+    Slice<Bill> findCanonicalBillsPageForOrderIds(
+            @Param("orderIds") Collection<Long> orderIds,
+            Pageable pageable);
 
     @EntityGraph(attributePaths = {"order", "order.restaurant"})
     List<Bill> findAllByOrder_IdIn(Collection<Long> orderIds);

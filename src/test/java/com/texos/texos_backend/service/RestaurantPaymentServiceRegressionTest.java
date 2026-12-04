@@ -54,6 +54,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 class RestaurantPaymentServiceRegressionTest {
@@ -80,6 +81,36 @@ class RestaurantPaymentServiceRegressionTest {
 
     @InjectMocks
     private RestaurantPaymentService service;
+
+    @Test
+    void ownerPaymentHistoryPagesTransactionIdsAndKeepsTheListResponse() {
+        Restaurant restaurant = new Restaurant();
+        restaurant.setId(4L);
+        RestaurantTable table = new RestaurantTable();
+        table.setTableNumber("8");
+        CustomerPaymentTransaction transaction = new CustomerPaymentTransaction();
+        transaction.setId(31L);
+        transaction.setPaymentStatus("PAID");
+        transaction.setAmount(new BigDecimal("25.00"));
+        transaction.setTable(table);
+
+        when(restaurantRepository.findByIdAndOwnerId(4L, 6L))
+                .thenReturn(Optional.of(restaurant));
+        when(transactionRepository.findOwnerPaymentIds(eq(4L), any(Pageable.class)))
+                .thenReturn(List.of(31L));
+        when(transactionRepository.findAllWithOrdersAndTableByIdIn(List.of(31L)))
+                .thenReturn(List.of(transaction));
+
+        List<Map<String, Object>> result = service.getPaymentHistory(4L, 6L, 3, 200);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(transactionRepository).findOwnerPaymentIds(eq(4L), pageable.capture());
+        assertEquals(3, pageable.getValue().getPageNumber());
+        assertEquals(100, pageable.getValue().getPageSize());
+        assertEquals(1, result.size());
+        assertEquals(31L, result.get(0).get("transactionId"));
+        assertEquals("8", result.get(0).get("tableNumber"));
+    }
 
     @Test
     void emptyOwnerNotificationRecordsOwnershipAndPendingQueryStages() {

@@ -138,9 +138,21 @@ public class DashboardService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getAnalytics(Long restaurantId, String period) {
-        LocalDateTime start = null;
-        LocalDateTime end = null;
-        if (period != null && !"all".equalsIgnoreCase(period)) {
+        return getAnalytics(restaurantId, period, 0, 20);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAnalytics(Long restaurantId, String period, int page, int size) {
+        return getAnalytics(restaurantId, period, page, size, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAnalytics(
+            Long restaurantId, String period, int page, int size,
+            LocalDateTime from, LocalDateTime to) {
+        LocalDateTime start = from;
+        LocalDateTime end = to;
+        if (from == null && to == null && period != null && !"all".equalsIgnoreCase(period)) {
             int days;
             try {
                 days = Math.max(1, Integer.parseInt(period));
@@ -195,8 +207,11 @@ public class DashboardService {
                     "quantity", row[1] == null ? 0L : ((Number) row[1]).longValue()));
         }
 
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
         List<Long> orderIds = orderRepository.findAnalyticsOrderIdsPage(
-                restaurantId, HIDDEN_APPROVAL_STATUSES, start, end, PageRequest.of(0, 100));
+                restaurantId, HIDDEN_APPROVAL_STATUSES, start, end,
+                PageRequest.of(safePage, safeSize));
         List<OrderResponse> recentOrders = List.of();
         if (!orderIds.isEmpty()) {
             Map<Long, RestaurantOrder> byId = new LinkedHashMap<>();

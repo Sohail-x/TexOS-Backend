@@ -15,6 +15,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -188,14 +190,20 @@ public class RestaurantPaymentService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getCustomerPaymentHistory(
             String qrToken, HttpServletRequest request) {
+        return getCustomerPaymentHistory(qrToken, request, 0, 20);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getCustomerPaymentHistory(
+            String qrToken, HttpServletRequest request, int page, int size) {
         RestaurantTable table = requireActiveTable(qrToken);
         Long restaurantId = table.getRestaurant().getId();
         CustomerSession session = customerSessionService.getActiveSession(request, restaurantId);
-        Map<Long, CustomerPaymentTransaction> transactions = new LinkedHashMap<>();
+        Pageable pageable = paymentHistoryPage(page, size);
+        List<Long> paymentIds;
         if (session != null) {
-            transactionRepository.findAllByRestaurant_IdAndCustomer_IdOrderByCreatedAtDesc(
-                            restaurantId, session.getCustomerId())
-                    .forEach(transaction -> transactions.put(transaction.getId(), transaction));
+            paymentIds = transactionRepository.findCustomerPaymentIds(
+                    restaurantId, session.getCustomerId(), pageable);
         } else {
             Set<String> orderNumbers = customerSessionService.getOrderNumbers(request, restaurantId);
             if (!orderNumbers.isEmpty()) {
@@ -205,12 +213,15 @@ public class RestaurantPaymentService {
                         .filter(order -> order.getTable().getId().equals(table.getId()))
                         .map(RestaurantOrder::getId)
                         .toList();
-                transactionRepository.findAllByOrders_IdInAndRestaurant_Id(orderIds, restaurantId)
-                        .forEach(transaction -> transactions.put(transaction.getId(), transaction));
+                paymentIds = orderIds.isEmpty()
+                        ? List.of()
+                        : transactionRepository.findGuestPaymentIds(
+                                orderIds, restaurantId, pageable);
+            } else {
+                paymentIds = List.of();
             }
         }
-        return transactions.values().stream()
-                .sorted(Comparator.comparing(CustomerPaymentTransaction::getCreatedAt).reversed())
+        return loadPaymentTransactions(paymentIds).stream()
                 .map(transaction -> {
                     Map<String, Object> view = new LinkedHashMap<>();
                     view.put("transactionId", transaction.getId());
@@ -423,10 +434,17 @@ public class RestaurantPaymentService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getPaymentHistory(Long restaurantId, Long ownerId) {
+        return getPaymentHistory(restaurantId, ownerId, 0, 20);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getPaymentHistory(
+            Long restaurantId, Long ownerId, int page, int size) {
         restaurantRepository.findByIdAndOwnerId(restaurantId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
-        return transactionRepository.findAllByRestaurant_IdOrderByCreatedAtDesc(restaurantId)
-                .stream().map(transaction -> {
+        List<Long> paymentIds = transactionRepository.findOwnerPaymentIds(
+                restaurantId, paymentHistoryPage(page, size));
+        return loadPaymentTransactions(paymentIds).stream().map(transaction -> {
                     Map<String, Object> view = transactionView(transaction);
                     view.put("orderNumbers", transaction.getOrders().stream()
                             .sorted(Comparator.comparing(RestaurantOrder::getCreatedAt))
@@ -437,6 +455,23 @@ public class RestaurantPaymentService {
                             .map(RestaurantOrder::getCustomerName).orElse(""));
                     return view;
                 }).toList();
+    }
+
+    private Pageable paymentHistoryPage(int page, int size) {
+        return PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100));
+    }
+
+    private List<CustomerPaymentTransaction> loadPaymentTransactions(List<Long> paymentIds) {
+        if (paymentIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, CustomerPaymentTransaction> transactionsById = new LinkedHashMap<>();
+        transactionRepository.findAllWithOrdersAndTableByIdIn(paymentIds)
+                .forEach(transaction -> transactionsById.put(transaction.getId(), transaction));
+        return paymentIds.stream()
+                .map(transactionsById::get)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     @Transactional

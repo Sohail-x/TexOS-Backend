@@ -25,9 +25,12 @@ public class RestaurantPaymentController {
     @GetMapping
     public List<Map<String, Object>> history(
             @PathVariable Long restaurantId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
             Authentication authentication,
             HttpServletRequest request) {
-        return paymentService.getPaymentHistory(restaurantId, requireOwnerId(authentication, request));
+        return paymentService.getPaymentHistory(
+                restaurantId, requireOwnerId(authentication, request), page, size);
     }
 
     @PostMapping("/offline")

@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.texos.texos_backend.dto.AdminComplianceReport;
 import com.texos.texos_backend.dto.AdminComplianceSearchRequest;
@@ -15,6 +17,8 @@ import com.texos.texos_backend.repository.ComplianceExportAuditLogRepository;
 import com.texos.texos_backend.service.AdminComplianceService;
 import com.texos.texos_backend.service.ComplianceExportAuditService;
 import java.time.Instant;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,15 +70,22 @@ class AdminComplianceControllerTest {
     }
 
     @Test
-    void csvExportWritesAnAuditEntryWithTheMatchedRecordCount() {
+    void csvExportStreamsTheFileAndWritesAnAuditEntryWithTheMatchedRecordCount()
+            throws Exception {
         AdminComplianceSearchRequest criteria = new AdminComplianceSearchRequest(
                 null, null, null, "Owner Name", null, null, null);
         when(complianceService.search(criteria)).thenReturn(report);
-        when(complianceService.exportCsv(report)).thenReturn(new byte[] {1, 2, 3});
+        doAnswer(invocation -> {
+            ((OutputStream) invocation.getArgument(1)).write(new byte[] {1, 2, 3});
+            return null;
+        }).when(complianceService).writeCsv(eq(report), any(OutputStream.class));
 
         var response = controller.exportCsv(criteria, admin, request());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        response.getBody().writeTo(output);
+        assertEquals(3, output.size());
         ComplianceExportAuditLog log = savedAudit();
         assertEquals("EXPORT_CSV", log.getActionType());
         assertEquals("ownerName", log.getSearchCriteriaSummary());
@@ -82,15 +93,22 @@ class AdminComplianceControllerTest {
     }
 
     @Test
-    void pdfExportWritesAnAuditEntryWithTheMatchedRecordCount() {
+    void pdfExportStreamsTheFileAndWritesAnAuditEntryWithTheMatchedRecordCount()
+            throws Exception {
         AdminComplianceSearchRequest criteria = new AdminComplianceSearchRequest(
                 null, null, null, null, null, null, "Cafe");
         when(complianceService.search(criteria)).thenReturn(report);
-        when(complianceService.exportPdf(report)).thenReturn(new byte[] {4, 5, 6});
+        doAnswer(invocation -> {
+            ((OutputStream) invocation.getArgument(1)).write(new byte[] {4, 5, 6});
+            return null;
+        }).when(complianceService).writePdf(eq(report), any(OutputStream.class));
 
         var response = controller.exportPdf(criteria, admin, request());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        response.getBody().writeTo(output);
+        assertEquals(3, output.size());
         ComplianceExportAuditLog log = savedAudit();
         assertEquals("EXPORT_PDF", log.getActionType());
         assertEquals("restaurantName", log.getSearchCriteriaSummary());

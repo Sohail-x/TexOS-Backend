@@ -34,8 +34,12 @@ public class CustomerPaymentController {
 
     @GetMapping("/payment-history")
     public ResponseEntity<List<Map<String, Object>>> paymentHistory(
-            @RequestParam String qrToken, HttpServletRequest request) {
-        return ResponseEntity.ok(paymentService.getCustomerPaymentHistory(qrToken, request));
+            @RequestParam String qrToken,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(
+                paymentService.getCustomerPaymentHistory(qrToken, request, page, size));
     }
 
     @PostMapping("/waiter-request")

@@ -51,4 +51,21 @@ class CustomerSessionServiceTest {
 
         assertNull(customerSessionService.getActiveSession(request, 11L));
     }
+
+    @Test
+    void guestOrderAccessRetainsOnlyTheMostRecentHundredPerRestaurant() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpSession session = new MockHttpSession();
+        session.setNew(false);
+        request.setSession(session);
+
+        for (int i = 0; i < 101; i++) {
+            customerSessionService.registerOrderAccess(request, 11L, "order-" + i);
+        }
+
+        Set<String> orderNumbers = customerSessionService.getOrderNumbers(request, 11L);
+        assertEquals(100, orderNumbers.size());
+        assertEquals(false, orderNumbers.contains("order-0"));
+        assertEquals(true, orderNumbers.contains("order-100"));
+    }
 }

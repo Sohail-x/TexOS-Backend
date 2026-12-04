@@ -5,6 +5,7 @@ import com.texos.texos_backend.entity.OrderApprovalStatus;
 import com.texos.texos_backend.entity.PaymentStatus;
 import com.texos.texos_backend.entity.RestaurantOrder;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Lock;
@@ -74,7 +75,7 @@ public interface RestaurantOrderRepository extends JpaRepository<RestaurantOrder
                 Long restaurantId
         );
 
-        List<RestaurantOrder> findAllByCustomer_IdAndRestaurant_IdOrderByCreatedAtDesc(
+        List<RestaurantOrder> findTop50ByCustomer_IdAndRestaurant_IdOrderByCreatedAtDesc(
                 Long customerId,
                 Long restaurantId
         );
@@ -96,8 +97,9 @@ public interface RestaurantOrderRepository extends JpaRepository<RestaurantOrder
                 where restaurant.id in :restaurantIds
                 order by orderRow.createdAt desc
                 """)
-        List<RestaurantOrder> findComplianceOrdersByRestaurantIds(
-                @Param("restaurantIds") Collection<Long> restaurantIds);
+        Slice<RestaurantOrder> findComplianceOrdersByRestaurantIds(
+                @Param("restaurantIds") Collection<Long> restaurantIds,
+                Pageable pageable);
 
         @Query("""
                 select distinct orderRow
@@ -110,14 +112,15 @@ public interface RestaurantOrderRepository extends JpaRepository<RestaurantOrder
                   and (:phone is null or coalesce(orderRow.customerMobile, customer.mobileNumber, '') like concat('%', :phone, '%'))
                 order by orderRow.createdAt desc
                 """)
-        List<RestaurantOrder> findComplianceOrdersByCustomerDetails(
+        Slice<RestaurantOrder> findComplianceOrdersByCustomerDetails(
                 @Param("name") String customerName,
                 @Param("email") String customerEmail,
-                @Param("phone") String customerPhone);
+                @Param("phone") String customerPhone,
+                Pageable pageable);
 
         @EntityGraph(attributePaths = {"restaurant", "restaurant.owner", "customer"})
-        List<RestaurantOrder> findAllByCustomer_IdInOrderByCreatedAtDesc(
-                Collection<Long> customerIds);
+        Slice<RestaurantOrder> findAllByCustomer_IdInOrderByCreatedAtDesc(
+                Collection<Long> customerIds, Pageable pageable);
 
         Optional<RestaurantOrder> findByIdAndRestaurantId(Long orderId, Long restaurantId);
 
@@ -158,20 +161,6 @@ public interface RestaurantOrderRepository extends JpaRepository<RestaurantOrder
 
         List<RestaurantOrder> findAllByRestaurant_IdAndApprovalStatusNotInOrderByCreatedAtDesc(
                 Long restaurantId, Collection<OrderApprovalStatus> excludedStatuses);
-
-        @Query("""
-                select distinct order
-                from RestaurantOrder order
-                left join fetch order.items item
-                left join fetch order.restaurant
-                left join fetch order.table
-                where order.restaurant.id = :restaurantId
-                  and order.approvalStatus not in :excludedStatuses
-                order by order.createdAt desc
-                """)
-        List<RestaurantOrder> findAllOwnerOrdersWithDetails(
-                @Param("restaurantId") Long restaurantId,
-                @Param("excludedStatuses") Collection<OrderApprovalStatus> excludedStatuses);
 
         @Query("""
                 select distinct order

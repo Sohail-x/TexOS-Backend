@@ -6,10 +6,13 @@ import com.texos.texos_backend.observability.DashboardRequestMeasurements;
 import com.texos.texos_backend.service.DashboardService;
 import com.texos.texos_backend.service.OrderService;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -54,8 +57,14 @@ public class DashboardController {
     @GetMapping("/analytics")
     public java.util.Map<String, Object> getAnalytics(
             @PathVariable Long restaurantId,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "7") String period) {
-        return dashboardService.getAnalytics(restaurantId, period);
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "7") String period,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
+        return dashboardService.getAnalytics(restaurantId, period, page, size, from, to);
     }
 
     @GetMapping("/active-orders")

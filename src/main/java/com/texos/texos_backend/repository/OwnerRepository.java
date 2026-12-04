@@ -1,6 +1,8 @@
 package com.texos.texos_backend.repository;
 
 import com.texos.texos_backend.entity.Owner;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -56,10 +58,11 @@ public interface OwnerRepository extends JpaRepository<Owner, Long> {
               and (:phone is null or coalesce(owner.phone, '') like concat('%', :phone, '%'))
             order by owner.id
             """)
-    List<Owner> findForComplianceSearch(
+    Slice<Owner> findForComplianceSearch(
             @Param("name") String name,
             @Param("email") String email,
-            @Param("phone") String phone);
+            @Param("phone") String phone,
+            Pageable pageable);
 
     List<Owner> findAllByDeletedAtIsNotNullOrderByDeletedAtDesc();
 

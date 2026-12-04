@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 class OwnerAndKitchenOrdersBulkLoadTest {
@@ -39,19 +40,26 @@ class OwnerAndKitchenOrdersBulkLoadTest {
         RestaurantOrder older = order(2L, OrderStatus.SERVED);
         RestaurantOrderRepository orders = mock(RestaurantOrderRepository.class);
         BillRepository bills = mock(BillRepository.class);
-        when(orders.findAllOwnerOrdersWithDetails(
-                42L, List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED)))
+        when(orders.findOwnerOrderIdsPage(
+                42L,
+                List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED),
+                PageRequest.of(0, 20)))
+                .thenReturn(List.of(1L, 2L));
+        when(orders.findAllWithItemsRestaurantAndTableByIdIn(List.of(1L, 2L)))
                 .thenReturn(List.of(newest, older));
         when(bills.findAllWithOrderDetailsByOrder_IdIn(List.of(1L, 2L)))
                 .thenReturn(List.of(bill(newest), bill(older)));
 
-        List<OrderResponse> result = service(orders, bills).getOrdersForOwner(42L);
+        List<OrderResponse> result = service(orders, bills).getOrdersForOwner(42L, 0, 20);
 
         assertEquals(List.of(1L, 2L), result.stream().map(OrderResponse::getId).toList());
         assertEquals("INV-1", result.get(0).getBill().getBillNumber());
         assertEquals("Tea", result.get(0).getBill().getItems().get(0).getItemName());
-        verify(orders).findAllOwnerOrdersWithDetails(
-                42L, List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED));
+        verify(orders).findOwnerOrderIdsPage(
+                42L,
+                List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED),
+                PageRequest.of(0, 20));
+        verify(orders).findAllWithItemsRestaurantAndTableByIdIn(List.of(1L, 2L));
         verify(bills).findAllWithOrderDetailsByOrder_IdIn(List.of(1L, 2L));
         verifyNoMoreInteractions(orders, bills);
     }
@@ -61,18 +69,25 @@ class OwnerAndKitchenOrdersBulkLoadTest {
         RestaurantOrder order = order(3L, OrderStatus.NEW);
         RestaurantOrderRepository orders = mock(RestaurantOrderRepository.class);
         BillRepository bills = mock(BillRepository.class);
-        when(orders.findAllOwnerOrdersWithDetails(
-                42L, List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED)))
+        when(orders.findOwnerOrderIdsPage(
+                42L,
+                List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED),
+                PageRequest.of(0, 20)))
+                .thenReturn(List.of(3L));
+        when(orders.findAllWithItemsRestaurantAndTableByIdIn(List.of(3L)))
                 .thenReturn(List.of(order));
         when(bills.findAllWithOrderDetailsByOrder_IdIn(List.of(3L))).thenReturn(List.of());
 
-        List<OrderResponse> result = service(orders, bills).getOrdersForOwner(42L);
+        List<OrderResponse> result = service(orders, bills).getOrdersForOwner(42L, 0, 20);
 
         assertEquals(1, result.size());
         assertEquals(3L, result.get(0).getId());
         assertNull(result.get(0).getBill());
-        verify(orders).findAllOwnerOrdersWithDetails(
-                42L, List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED));
+        verify(orders).findOwnerOrderIdsPage(
+                42L,
+                List.of(OrderApprovalStatus.PENDING, OrderApprovalStatus.REJECTED),
+                PageRequest.of(0, 20));
+        verify(orders).findAllWithItemsRestaurantAndTableByIdIn(List.of(3L));
         verify(bills).findAllWithOrderDetailsByOrder_IdIn(List.of(3L));
         verifyNoMoreInteractions(orders, bills);
     }

@@ -12,7 +12,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,7 +22,8 @@ public class CustomerSessionService {
 
     private final CustomerRepository customerRepository;
 
-    public static final int SESSION_TIMEOUT_SECONDS = 60 * 24 * 60 * 60;
+    public static final int SESSION_TIMEOUT_SECONDS = 24 * 60 * 60;
+    private static final int MAX_ORDER_NUMBERS_PER_RESTAURANT = 100;
 
     private static final String SESSION_ATTRIBUTE =
             "TEXOS_CUSTOMER_SESSIONS";
@@ -95,7 +96,7 @@ public class CustomerSessionService {
         }
 
         Instant expiryTime = customerSession.getLastActivityAt()
-                .plus(Duration.ofDays(60));
+                .plus(Duration.ofSeconds(SESSION_TIMEOUT_SECONDS));
 
         if (!Instant.now().isBefore(expiryTime)) {
             sessions.remove(restaurantId);
@@ -163,8 +164,17 @@ public class CustomerSessionService {
             orders = new HashMap<>();
         }
 
-        orders.computeIfAbsent(restaurantId, ignored -> new HashSet<>())
-                .add(orderNumber);
+        Set<String> orderNumbers = orders.computeIfAbsent(
+                restaurantId, ignored -> new LinkedHashSet<>());
+        if (!(orderNumbers instanceof LinkedHashSet<?>)) {
+            orderNumbers = new LinkedHashSet<>(orderNumbers);
+            orders.put(restaurantId, orderNumbers);
+        }
+        orderNumbers.remove(orderNumber);
+        orderNumbers.add(orderNumber);
+        while (orderNumbers.size() > MAX_ORDER_NUMBERS_PER_RESTAURANT) {
+            orderNumbers.remove(orderNumbers.iterator().next());
+        }
         session.setAttribute(ORDER_ACCESS_ATTRIBUTE, orders);
     }
 
