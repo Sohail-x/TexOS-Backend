@@ -14,10 +14,12 @@ import com.texos.texos_backend.dto.BillResponse;
 import com.texos.texos_backend.entity.Bill;
 import com.texos.texos_backend.entity.CustomerPaymentTransaction;
 import com.texos.texos_backend.entity.LoyaltyRedemption;
+import com.texos.texos_backend.entity.MenuPriceTaxMode;
 import com.texos.texos_backend.entity.OfflineAssistanceRequest;
 import com.texos.texos_backend.entity.OrderApprovalStatus;
 import com.texos.texos_backend.entity.OrderItem;
 import com.texos.texos_backend.entity.OrderStatus;
+import com.texos.texos_backend.entity.PaymentReceipt;
 import com.texos.texos_backend.entity.PaymentStatus;
 import com.texos.texos_backend.entity.Restaurant;
 import com.texos.texos_backend.entity.RestaurantOrder;
@@ -245,6 +247,8 @@ class RestaurantPaymentServiceRegressionTest {
         canonicalBill.setId(101L);
         canonicalBill.setBillNumber("INV/12");
         canonicalBill.setSubtotal(new BigDecimal("35.00"));
+        canonicalBill.setTaxMode(MenuPriceTaxMode.EXCLUSIVE);
+        canonicalBill.setTaxRate(new BigDecimal("10.00"));
         canonicalBill.setTaxAmount(new BigDecimal("3.50"));
         canonicalBill.setServiceChargeAmount(new BigDecimal("1.75"));
         Bill duplicateByNumber = new Bill();
@@ -278,11 +282,44 @@ class RestaurantPaymentServiceRegressionTest {
         assertTrue(receiptJson.contains("\"rewardDiscountAmount\":25.00"));
         assertTrue(receiptJson.contains("\"subtotal\":35.00"));
         assertTrue(receiptJson.contains("\"taxAmount\":3.50"));
+        assertTrue(receiptJson.contains("\"taxRate\":10.00"));
         assertTrue(receiptJson.contains("\"serviceChargeAmount\":1.75"));
         assertTrue(receiptJson.contains("\"restaurantGstin\":\"19ABCDE1234F1Z5\""));
         assertTrue(receiptJson.contains("\"billNumbers\":[\"INV/12\"]"));
         assertTrue(receiptJson.contains("\"orderNumbers\":[\"TX-#104\",\"TX-#105\"]"));
         assertEquals(31L, result.get("transactionId"));
+    }
+
+    @Test
+    void addsTaxRateWhenReadingAStoredReceiptWithoutOne() {
+        Restaurant restaurant = new Restaurant();
+        restaurant.setId(4L);
+        RestaurantOrder order = new RestaurantOrder();
+        order.setId(12L);
+        CustomerPaymentTransaction transaction = new CustomerPaymentTransaction();
+        transaction.setId(31L);
+        transaction.setPaymentStatus("PAID");
+        transaction.setOrders(Set.of(order));
+        PaymentReceipt storedReceipt = new PaymentReceipt();
+        storedReceipt.setReceiptJson("{\"receiptNumber\":\"RCP/31\"}");
+
+        Bill bill = new Bill();
+        bill.setSubtotal(new BigDecimal("100.00"));
+        bill.setTaxMode(MenuPriceTaxMode.EXCLUSIVE);
+        bill.setTaxAmount(new BigDecimal("5.00"));
+        when(restaurantRepository.findByIdAndOwnerId(4L, 6L))
+                .thenReturn(Optional.of(restaurant));
+        when(transactionRepository.findByIdAndRestaurant_Id(31L, 4L))
+                .thenReturn(Optional.of(transaction));
+        when(receiptRepository.findByPaymentTransaction_Id(31L))
+                .thenReturn(Optional.of(storedReceipt));
+        when(billRepository.findAllCanonicalBillsForOrderIds(List.of(12L)))
+                .thenReturn(List.of(bill));
+
+        Map<String, Object> result = service.getReceipt(4L, 31L, 6L);
+
+        assertEquals("RCP/31", result.get("receiptNumber"));
+        assertEquals(new BigDecimal("5.00"), result.get("taxRate"));
     }
 
     private RestaurantTable activeTable() {

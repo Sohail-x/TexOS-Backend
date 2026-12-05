@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -38,6 +39,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class RestaurantPaymentService {
+    private static final BigDecimal HUNDRED = new BigDecimal("100");
     private static final Duration WAITER_RECALL_COOLDOWN = Duration.ofMinutes(2);
     private static final List<String> OPEN_ATTEMPT_STATES =
             List.of("CREATED", "PROCESSING", "PENDING", "UNKNOWN");
@@ -538,8 +540,10 @@ public class RestaurantPaymentService {
                 .findByPaymentTransaction_Id(transaction.getId()).orElse(null);
         if (existingReceipt != null) {
             try {
-                return objectMapper.readValue(
+                Map<String, Object> receipt = objectMapper.readValue(
                         existingReceipt.getReceiptJson(), new TypeReference<>() {});
+                receipt.putIfAbsent("taxRate", receiptTaxRate(transaction));
+                return receipt;
             } catch (JsonProcessingException ex) {
                 throw new IllegalStateException("Unable to read the stored payment receipt", ex);
             }
@@ -552,8 +556,10 @@ public class RestaurantPaymentService {
                 .findByPaymentTransaction_Id(transaction.getId()).orElse(null);
         if (existingReceipt != null) {
             try {
-                return objectMapper.readValue(
+                Map<String, Object> receipt = objectMapper.readValue(
                         existingReceipt.getReceiptJson(), new TypeReference<>() {});
+                receipt.putIfAbsent("taxRate", receiptTaxRate(transaction));
+                return receipt;
             } catch (JsonProcessingException ex) {
                 throw new IllegalStateException("Unable to read the stored payment receipt", ex);
             }
@@ -603,6 +609,7 @@ public class RestaurantPaymentService {
                 .toList();
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal taxAmount = BigDecimal.ZERO;
+        BigDecimal taxableAmount = BigDecimal.ZERO;
         BigDecimal serviceChargeAmount = BigDecimal.ZERO;
         Set<Long> includedBillIds = new LinkedHashSet<>();
         Set<String> includedBillNumbers = new LinkedHashSet<>();
@@ -619,8 +626,14 @@ public class RestaurantPaymentService {
             if (billNumber != null && !billNumber.isBlank()) {
                 includedBillNumbers.add(billNumber);
             }
-            subtotal = subtotal.add(zeroIfNull(bill.getSubtotal()));
-            taxAmount = taxAmount.add(zeroIfNull(bill.getTaxAmount()));
+            BigDecimal billSubtotal = zeroIfNull(bill.getSubtotal());
+            BigDecimal billTax = zeroIfNull(bill.getTaxAmount());
+            subtotal = subtotal.add(billSubtotal);
+            taxAmount = taxAmount.add(billTax);
+            taxableAmount = taxableAmount.add(
+                    bill.getTaxMode() == MenuPriceTaxMode.INCLUSIVE
+                            ? billSubtotal.subtract(billTax)
+                            : billSubtotal);
             serviceChargeAmount = serviceChargeAmount.add(zeroIfNull(bill.getServiceChargeAmount()));
         }
         List<LoyaltyRedemption> redemptions = loyaltyRedemptionRepository
@@ -647,6 +660,7 @@ public class RestaurantPaymentService {
         receipt.put("items", items);
         receipt.put("subtotal", subtotal);
         receipt.put("taxAmount", taxAmount);
+        receipt.put("taxRate", effectiveTaxRate(taxAmount, taxableAmount, subtotal));
         receipt.put("serviceChargeAmount", serviceChargeAmount);
         receipt.put("totalAmount", transaction.getAmount());
         receipt.put("rewardPointsUsed", rewardPointsUsed);
@@ -658,6 +672,49 @@ public class RestaurantPaymentService {
                 : transaction.getPaidAt().toInstant(ZoneOffset.UTC).toString());
         receipt.put("paymentStatus", "VERIFIED");
         return receipt;
+    }
+
+    private BigDecimal receiptTaxRate(CustomerPaymentTransaction transaction) {
+        List<Long> orderIds = transaction.getOrders().stream()
+                .map(RestaurantOrder::getId)
+                .toList();
+        List<Bill> bills = billRepository.findAllCanonicalBillsForOrderIds(orderIds);
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal taxAmount = BigDecimal.ZERO;
+        BigDecimal taxableAmount = BigDecimal.ZERO;
+        Set<Long> includedBillIds = new LinkedHashSet<>();
+        Set<String> includedBillNumbers = new LinkedHashSet<>();
+        for (Bill bill : bills) {
+            String billNumber = bill.getBillNumber();
+            if ((bill.getId() != null && includedBillIds.contains(bill.getId()))
+                    || (billNumber != null && !billNumber.isBlank()
+                            && includedBillNumbers.contains(billNumber))) {
+                continue;
+            }
+            if (bill.getId() != null) {
+                includedBillIds.add(bill.getId());
+            }
+            if (billNumber != null && !billNumber.isBlank()) {
+                includedBillNumbers.add(billNumber);
+            }
+            BigDecimal billSubtotal = zeroIfNull(bill.getSubtotal());
+            BigDecimal billTax = zeroIfNull(bill.getTaxAmount());
+            subtotal = subtotal.add(billSubtotal);
+            taxAmount = taxAmount.add(billTax);
+            taxableAmount = taxableAmount.add(
+                    bill.getTaxMode() == MenuPriceTaxMode.INCLUSIVE
+                            ? billSubtotal.subtract(billTax)
+                            : billSubtotal);
+        }
+        return effectiveTaxRate(taxAmount, taxableAmount, subtotal);
+    }
+
+    private BigDecimal effectiveTaxRate(
+            BigDecimal taxAmount, BigDecimal taxableAmount, BigDecimal subtotal) {
+        BigDecimal taxBase = taxableAmount.signum() > 0 ? taxableAmount : subtotal;
+        return taxAmount.signum() > 0 && taxBase.signum() > 0
+                ? taxAmount.multiply(HUNDRED).divide(taxBase, 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
     }
 
     private BigDecimal zeroIfNull(BigDecimal value) {
